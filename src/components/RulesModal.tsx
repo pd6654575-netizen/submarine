@@ -26,7 +26,7 @@ export default function RulesModal({ open, onClose }: RulesModalProps) {
               Panduan Operasi Submarine
             </h2>
             <p className="text-xs text-slate-400">
-              Aturan tempur 10×10, armada, sonar, & pintasan
+              Aturan tempur 10×10, armada, UAV, & pintasan
             </p>
           </div>
           <button

@@ -514,7 +514,7 @@ export default function MainMenu({
                     Mode Latihan Interaktif
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Belajar menyembunyikan armada, memakai Ping Sonar 3×3, dan
+                    Belajar menyembunyikan armada, mengirim UAV Recon 3×3 (3× pakai), dan
                     melacak kapal selam musuh lewat 5 langkah terpandu.
                   </p>
                 </div>
