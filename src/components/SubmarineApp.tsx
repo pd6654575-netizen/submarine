@@ -1203,7 +1203,7 @@ export default function SubmarineApp() {
       : "MODE LATIHAN";
 
   return (
-    <div className="ocean-backdrop radar-grid-bg min-h-[100dvh] px-2 py-2 sm:px-4 sm:py-3 lg:min-h-screen lg:px-6 lg:py-6">
+    <div className="ocean-backdrop radar-grid-bg min-h-[100dvh] px-2 py-1.5 sm:px-4 sm:py-3 lg:min-h-screen lg:px-6 lg:py-6">
       <div className="mx-auto max-w-7xl">
         {/* Top HUD Bar */}
         <header className="glass-panel mb-2 flex items-center justify-between gap-2 rounded-2xl px-2.5 py-1.5 sm:px-4 sm:py-2 lg:mb-4 lg:px-5 lg:py-2.5">
@@ -1280,7 +1280,7 @@ export default function SubmarineApp() {
 
         {/* Live toast notification */}
         {toast && (
-          <div className="pointer-events-none fixed left-1/2 top-5 z-50 -translate-x-1/2">
+          <div className="pointer-events-none fixed left-1/2 top-14 z-50 w-[max-content] max-w-[92vw] -translate-x-1/2 sm:top-5">
             <div
               className={`rounded-full border px-4 py-2 text-xs font-semibold shadow-2xl backdrop-blur-md ${
                 toast.tone === "rose"
@@ -1493,7 +1493,7 @@ export default function SubmarineApp() {
           return (
             <div className="space-y-2 lg:space-y-4">
               <div
-                className={`glass-panel flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3 py-2 lg:gap-3 lg:px-4 lg:py-3 ${
+                className={`glass-panel flex items-center justify-between gap-2 rounded-2xl px-3 py-1.5 lg:gap-3 lg:px-4 lg:py-3 ${
                   roomState.phase === "finished"
                     ? isWinner
                       ? "border-emerald-400/50 bg-emerald-500/10"
@@ -1503,7 +1503,7 @@ export default function SubmarineApp() {
                     : "border-slate-700"
                 }`}
               >
-                <div className="flex min-w-0 items-center gap-2 lg:gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-2 lg:gap-3">
                   {roomState.phase === "finished" ? (
                     <Trophy className={`h-4 w-4 shrink-0 lg:h-5 lg:w-5 ${isWinner ? "text-amber-300" : "text-rose-300"}`} />
                   ) : (
@@ -1759,7 +1759,7 @@ export default function SubmarineApp() {
           return (
             <div className="space-y-2 lg:space-y-4">
               <div
-                className={`glass-panel flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3 py-2 lg:gap-3 lg:px-4 lg:py-3 ${
+                className={`glass-panel flex items-center justify-between gap-2 rounded-2xl px-3 py-1.5 lg:gap-3 lg:px-4 lg:py-3 ${
                   botGame.phase === "finished"
                     ? botGame.winner === "player"
                       ? "border-emerald-400/50 bg-emerald-500/10"
@@ -1769,7 +1769,7 @@ export default function SubmarineApp() {
                     : "border-sky-400/40 bg-sky-500/5"
                 }`}
               >
-                <div className="flex min-w-0 items-center gap-2 lg:gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-2 lg:gap-3">
                   {botGame.phase === "finished" ? (
                     <Trophy
                       className={`h-4 w-4 shrink-0 lg:h-5 lg:w-5 ${
@@ -1789,7 +1789,7 @@ export default function SubmarineApp() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 lg:gap-2">
+                <div className="flex shrink-0 items-center gap-1.5 lg:gap-2">
                   {botGame.phase === "battle" &&
                     botGame.options.uavEnabled &&
                     botGame.uavCharges > 0 && (
@@ -2009,8 +2009,8 @@ export default function SubmarineApp() {
 
           return (
             <div className="space-y-2 lg:space-y-4">
-              <div className="glass-panel flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3 py-2 lg:gap-3 lg:px-4 lg:py-3">
-                <div className="flex min-w-0 items-center gap-2 lg:gap-3">
+              <div className="glass-panel flex items-center justify-between gap-2 rounded-2xl px-3 py-1.5 lg:gap-3 lg:px-4 lg:py-3">
+                <div className="flex min-w-0 flex-1 items-center gap-2 lg:gap-3">
                   {localGame.phase === "finished" ? (
                     <Trophy className="h-4 w-4 shrink-0 text-amber-300 lg:h-5 lg:w-5" />
                   ) : (
@@ -2187,8 +2187,8 @@ export default function SubmarineApp() {
 
           return (
             <div className="space-y-2 lg:space-y-4">
-              <div className="glass-panel flex flex-wrap items-center justify-between gap-2 rounded-2xl border-violet-400/40 bg-violet-500/10 px-3 py-2 lg:gap-3 lg:px-4 lg:py-3">
-                <div className="flex min-w-0 items-center gap-2 lg:gap-3">
+              <div className="glass-panel flex items-center justify-between gap-2 rounded-2xl border-violet-400/40 bg-violet-500/10 px-3 py-1.5 lg:gap-3 lg:px-4 lg:py-3">
+                <div className="flex min-w-0 flex-1 items-center gap-2 lg:gap-3">
                   <GraduationCap className="h-4 w-4 shrink-0 text-violet-300 lg:h-5 lg:w-5" />
                   <div className="min-w-0">
                     <div className="line-clamp-2 text-[11px] font-bold leading-snug text-white lg:text-sm">
