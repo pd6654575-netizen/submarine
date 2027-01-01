@@ -149,13 +149,19 @@ export function chooseBotShot(
     }
   }
 
+  // Prioritaskan kelanjutan garis lurus saat ada 2+ hit sejajar
+  const lineTargets = findLineTargets(activeHits, shotMap);
+  for (const t of lineTargets) {
+    scores[t.row][t.col] += 60;
+  }
+
   // Sedikit bonus bila adjacent ke hit aktif
   for (const h of activeHits) {
     for (const d of DIRS) {
       const r = h.row + d.row;
       const c = h.col + d.col;
       if (inBounds(r, c) && !shotMap.has(coordKey(r, c))) {
-        scores[r][c] += 25;
+        scores[r][c] += 20;
       }
     }
   }

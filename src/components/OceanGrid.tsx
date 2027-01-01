@@ -7,6 +7,7 @@ import {
   ROW_LABELS,
   canPlaceShip,
   coordKey,
+  formatUavRange,
   inBounds,
 } from "@/lib/engine";
 import type {
@@ -15,7 +16,7 @@ import type {
   PlacedShip,
   ShipId,
   ShotRecord,
-  SonarPingRecord,
+  UavScanRecord,
 } from "@/lib/types";
 import SubmarineHull from "./SubmarineHull";
 
@@ -25,9 +26,9 @@ interface OceanGridProps {
   ships: PlacedShip[];
   sunkShipIds?: ShipId[];
   shots: ShotRecord[];
-  sonarPings?: SonarPingRecord[];
+  uavScans?: UavScanRecord[];
   interactive?: boolean;
-  mode?: "view" | "place" | "fire" | "sonar";
+  mode?: "view" | "place" | "fire" | "uav";
   /** Ship being placed during placement phase */
   placingShip?: { id: ShipId; size: number; orientation: Orientation } | null;
   noTouch?: boolean;
@@ -47,7 +48,7 @@ export default function OceanGrid({
   ships,
   sunkShipIds = [],
   shots,
-  sonarPings = [],
+  uavScans = [],
   interactive = false,
   mode = "view",
   placingShip = null,
@@ -90,21 +91,22 @@ export default function OceanGrid({
     return { ship: candidate, valid };
   }, [mode, placingShip, hover, ships, noTouch]);
 
-  const sonarCoverage = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const ping of sonarPings) {
+  const uavCoverage = useMemo(() => {
+    const map = new Map<string, boolean>();
+    for (const scan of uavScans) {
       for (let dr = -1; dr <= 1; dr++) {
         for (let dc = -1; dc <= 1; dc++) {
-          const r = ping.row + dr;
-          const c = ping.col + dc;
+          const r = scan.row + dr;
+          const c = scan.col + dc;
           if (inBounds(r, c)) {
-            map.set(coordKey(r, c), ping.contacts);
+            const key = coordKey(r, c);
+            map.set(key, Boolean(map.get(key) || scan.detected));
           }
         }
       }
     }
     return map;
-  }, [sonarPings]);
+  }, [uavScans]);
 
   const borderGlow =
     accent === "sky"
@@ -216,13 +218,13 @@ export default function OceanGrid({
                 const isHovered = hover?.row === row && hover?.col === col;
                 const isCrosshair =
                   interactive && hover !== null && (hover.row === row || hover.col === col);
-                const isSonarHover =
-                  mode === "sonar" &&
+                const isUavHover =
+                  mode === "uav" &&
                   interactive &&
                   hover !== null &&
                   Math.abs(hover.row - row) <= 1 &&
                   Math.abs(hover.col - col) <= 1;
-                const sonarVal = sonarCoverage.get(key);
+                const uavDetected = uavCoverage.get(key);
                 const isHighlighted = highlightSet.has(key);
                 const shot = shotMap.get(key);
 
@@ -234,7 +236,7 @@ export default function OceanGrid({
                     onMouseEnter={() => setHover({ row, col })}
                     onClick={() => {
                       if (!interactive) return;
-                      if (mode === "place" && !placingShip && onShipClick) {
+                      if (mode === "place" && onShipClick) {
                         const hitShip = ships.find((s) => {
                           if (s.orientation === "H") {
                             return s.row === row && col >= s.col && col < s.col + s.size;
@@ -249,21 +251,21 @@ export default function OceanGrid({
                       onCellClick?.(row, col);
                     }}
                     className={`cell-water relative border-[0.5px] border-cyan-400/15 transition-colors focus:outline-none ${
-                      interactive && (mode === "fire" || mode === "sonar" || mode === "place")
-                        ? mode === "sonar"
+                      interactive && (mode === "fire" || mode === "uav" || mode === "place")
+                        ? mode === "uav"
                           ? "cursor-crosshair"
                           : shot && mode === "fire"
                           ? "cursor-default"
                           : "cursor-crosshair"
                         : "cursor-default"
                     } ${isCrosshair ? "!bg-cyan-400/[0.06]" : ""} ${
-                      isSonarHover
-                        ? "!bg-amber-400/20 ring-1 ring-inset ring-amber-300/60"
+                      isUavHover
+                        ? "!bg-amber-400/20 ring-1 ring-inset ring-amber-300/70"
                         : ""
                     } ${
-                      sonarVal !== undefined && !shot
-                        ? sonarVal > 0
-                          ? "!bg-amber-400/12"
+                      uavDetected !== undefined && !shot
+                        ? uavDetected
+                          ? "!bg-amber-400/14"
                           : "!bg-slate-600/15"
                         : ""
                     } ${isHighlighted ? "animate-tutor-glow z-10" : ""}`}
@@ -334,42 +336,65 @@ export default function OceanGrid({
               })()}
             </div>
 
-            {/* Sonar ping labels (center of each 3x3 scan) */}
+            {/* UAV 3x3 scan overlays & badges (badge z-30 so shot markers don't obscure it) */}
             <div className="pointer-events-none absolute inset-0 z-10">
-              {sonarPings.map((ping, i) => {
-                const left = ((ping.col - 1) / GRID_SIZE) * 100;
-                const top = ((ping.row - 1) / GRID_SIZE) * 100;
+              {uavScans.map((scan, i) => {
+                const left = ((scan.col - 1) / GRID_SIZE) * 100;
+                const top = ((scan.row - 1) / GRID_SIZE) * 100;
+                const width =
+                  ((Math.min(GRID_SIZE - 1, scan.col + 1) - Math.max(0, scan.col - 1) + 1) /
+                    GRID_SIZE) *
+                  100;
+                const height =
+                  ((Math.min(GRID_SIZE - 1, scan.row + 1) - Math.max(0, scan.row - 1) + 1) /
+                    GRID_SIZE) *
+                  100;
                 return (
                   <div
-                    key={`sonar-${i}-${ping.row}-${ping.col}`}
+                    key={`uav-${i}-${scan.row}-${scan.col}`}
                     className={`absolute rounded-md border ${
-                      ping.contacts > 0
-                        ? "border-amber-400/70 bg-amber-400/10 shadow-[0_0_20px_rgba(245,158,11,0.28)]"
-                        : "border-slate-400/35 bg-slate-400/5"
+                      scan.detected
+                        ? "border-amber-400/80 bg-amber-400/10 shadow-[0_0_20px_rgba(245,158,11,0.28)]"
+                        : "border-slate-400/40 bg-slate-400/5"
                     }`}
                     style={{
                       left: `${Math.max(0, left)}%`,
                       top: `${Math.max(0, top)}%`,
-                      width: `${
-                        ((Math.min(GRID_SIZE - 1, ping.col + 1) - Math.max(0, ping.col - 1) + 1) /
-                          GRID_SIZE) *
-                        100
-                      }%`,
-                      height: `${
-                        ((Math.min(GRID_SIZE - 1, ping.row + 1) - Math.max(0, ping.row - 1) + 1) /
-                          GRID_SIZE) *
-                        100
-                      }%`,
+                      width: `${width}%`,
+                      height: `${height}%`,
+                    }}
+                    title={`UAV ${formatUavRange(scan.row, scan.col)}: ${scan.detected ? `${scan.contacts} sel terdeteksi` : "Bersih"}`}
+                  />
+                );
+              })}
+            </div>
+
+            <div className="pointer-events-none absolute inset-0 z-30">
+              {uavScans.map((scan, i) => {
+                const leftPct = (Math.max(0, scan.col - 1) / GRID_SIZE) * 100;
+                const topPct = (Math.max(0, scan.row - 1) / GRID_SIZE) * 100;
+                const widthPct =
+                  ((Math.min(GRID_SIZE - 1, scan.col + 1) - Math.max(0, scan.col - 1) + 1) /
+                    GRID_SIZE) *
+                  100;
+                return (
+                  <div
+                    key={`uav-badge-${i}-${scan.row}-${scan.col}`}
+                    className="absolute flex justify-end p-0.5"
+                    style={{
+                      left: `${leftPct}%`,
+                      top: `${topPct}%`,
+                      width: `${widthPct}%`,
                     }}
                   >
                     <span
-                      className={`font-mono-tech absolute right-1 top-0.5 rounded px-1 text-[9px] font-bold sm:text-[10px] ${
-                        ping.contacts > 0
-                          ? "bg-amber-400/90 text-slate-950"
-                          : "bg-slate-800/90 text-slate-300"
+                      className={`font-mono-tech rounded px-1 py-[1px] text-[9px] font-bold shadow-md sm:text-[10px] ${
+                        scan.detected
+                          ? "bg-amber-400 text-slate-950"
+                          : "bg-slate-800/95 text-slate-200 border border-slate-500/40"
                       }`}
                     >
-                      {ping.contacts}
+                      {scan.detected ? `UAV:${scan.contacts}` : "0"}
                     </span>
                   </div>
                 );

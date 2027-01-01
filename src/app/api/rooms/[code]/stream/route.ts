@@ -70,7 +70,7 @@ export async function GET(
 
       const pollTimer = setInterval(() => {
         void pushIfChanged();
-      }, 2200);
+      }, 5000);
 
       const heartbeat = setInterval(() => {
         if (closed) return;

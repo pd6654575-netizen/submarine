@@ -98,23 +98,36 @@ class SubmarineSoundEngine {
     osc.stop(now + 0.085);
   }
 
-  sonarPing(): void {
+  uavScan(): void {
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Ping sonar klasik resonan ganda
-    [0, 0.24].forEach((offset, i) => {
+    // Sweep elektronik singkat + ping konfirmasi UAV
+    const sweep = ctx.createOscillator();
+    const sweepGain = ctx.createGain();
+    sweep.type = "triangle";
+    sweep.frequency.setValueAtTime(640, now);
+    sweep.frequency.exponentialRampToValueAtTime(1480, now + 0.22);
+    sweepGain.gain.setValueAtTime(0.001, now);
+    sweepGain.gain.linearRampToValueAtTime(0.11, now + 0.03);
+    sweepGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    sweep.connect(sweepGain);
+    sweepGain.connect(ctx.destination);
+    sweep.start(now);
+    sweep.stop(now + 0.28);
+
+    [0.24, 0.38].forEach((offset, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = "sine";
-      osc.frequency.setValueAtTime(i === 0 ? 1180 : 1175, now + offset);
+      osc.frequency.setValueAtTime(i === 0 ? 1320 : 1760, now + offset);
       gain.gain.setValueAtTime(0.001, now + offset);
-      gain.gain.linearRampToValueAtTime(i === 0 ? 0.16 : 0.06, now + offset + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0008, now + offset + 0.9);
+      gain.gain.linearRampToValueAtTime(i === 0 ? 0.1 : 0.08, now + offset + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + offset + 0.32);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now + offset);
-      osc.stop(now + offset + 0.92);
+      osc.stop(now + offset + 0.34);
     });
   }
 

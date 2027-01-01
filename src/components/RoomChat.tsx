@@ -8,7 +8,7 @@ const QUICK_PHRASES = [
   "Siap tempur!",
   "Hampir kena!",
   "Bagus!",
-  "Waspada sonar!",
+  "Waspada UAV!",
   "GG!",
 ];
 

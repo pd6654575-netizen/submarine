@@ -266,12 +266,22 @@ export function hasShotAt(shots: ShotRecord[], row: number, col: number): boolea
   return shots.some((s) => s.row === row && s.col === col);
 }
 
-export function countSonarContacts(
+export const UAV_MAX_CHARGES = 3;
+
+export function formatUavRange(centerRow: number, centerCol: number): string {
+  const minR = Math.max(0, centerRow - 1);
+  const maxR = Math.min(GRID_SIZE - 1, centerRow + 1);
+  const minC = Math.max(0, centerCol - 1);
+  const maxC = Math.min(GRID_SIZE - 1, centerCol + 1);
+  return `${formatCoord(minR, minC)}–${formatCoord(maxR, maxC)}`;
+}
+
+export function scanUavArea(
   targetFleet: PlacedShip[],
   shots: ShotRecord[],
   centerRow: number,
   centerCol: number
-): number {
+): { contacts: number; detected: boolean; rangeLabel: string } {
   const cellMap = buildCellToShipMap(targetFleet);
   const hitKeys = new Set(
     shots.filter((s) => s.result !== "miss").map((s) => coordKey(s.row, s.col))
@@ -288,7 +298,11 @@ export function countSonarContacts(
       }
     }
   }
-  return contacts;
+  return {
+    contacts,
+    detected: contacts > 0,
+    rangeLabel: formatUavRange(centerRow, centerCol),
+  };
 }
 
 export function buildPracticeEnemyFleet(): PlacedShip[] {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { getShipSpec } from "@/lib/engine";
 import type { PlacedShip } from "@/lib/types";
 
@@ -16,6 +17,8 @@ export default function SubmarineHull({
   preview,
   selected = false,
 }: SubmarineHullProps) {
+  const reactId = useId();
+  const gradId = `hull-grad-${reactId.replace(/[:]/g, "")}`;
   const spec = getShipSpec(ship.id);
   const isVertical = ship.orientation === "V";
 
@@ -76,7 +79,7 @@ export default function SubmarineHull({
         preserveAspectRatio="none"
       >
         <defs>
-          <linearGradient id={`hull-grad-${ship.id}-${sunk ? "s" : "a"}`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <linearGradient id={gradId} x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stopColor={preview ? hullStroke : sunk ? "#45151b" : "#22485f"} stopOpacity={preview ? 0.45 : 1} />
             <stop offset="50%" stopColor={hullFill} stopOpacity={preview ? 0.3 : 1} />
             <stop offset="100%" stopColor={preview ? hullStroke : sunk ? "#1a090c" : "#0b1e2b"} stopOpacity={preview ? 0.4 : 1} />
@@ -104,7 +107,7 @@ export default function SubmarineHull({
         {/* Lambung utama kapal selam */}
         <path
           d={`M ${sternX} 34 Q ${sternX - 4} 50 ${sternX} 66 L ${bowX - 42} 76 Q ${bowX} 74 ${w - 8} 50 Q ${bowX} 26 ${bowX - 42} 24 Z`}
-          fill={`url(#hull-grad-${ship.id}-${sunk ? "s" : "a"})`}
+          fill={`url(#${gradId})`}
           stroke={hullStroke}
           strokeWidth={selected ? "4" : "2.8"}
         />

@@ -44,18 +44,21 @@ export interface ShotRecord {
   by: string;
 }
 
-export interface SonarPingRecord {
+export interface UavScanRecord {
   row: number;
   col: number;
-  contacts: number; // number of unhit enemy ship cells in 3x3
+  /** Jumlah sel kapal selam yang belum terkena di area 3×3 */
+  contacts: number;
+  /** Apakah terdeteksi kapal selam di area 3×3 */
+  detected: boolean;
   turn: number;
 }
 
 export interface RoomOptions {
   /** Jika true, menembak kena (HIT/SUNK) memberi 1 tembakan tambahan */
   bonusTurnOnHit: boolean;
-  /** Jika true, tiap pemain mendapat 1x Ping Sonar 3x3 per pertandingan */
-  sonarEnabled: boolean;
+  /** Jika true, tiap pemain mendapat 3x UAV Recon 3x3 per pertandingan */
+  uavEnabled: boolean;
   /** Jika true, kapal selam tidak boleh bersentuhan bahkan diagonal */
   noTouch: boolean;
   /** Batas detik per giliran (0 = tanpa batas) */
@@ -81,7 +84,7 @@ export interface PlayerPublicState {
   ready: boolean;
   placementDone: boolean;
   connected: boolean;
-  sonarCharges: number;
+  uavCharges: number;
   shotsFired: number;
   hits: number;
   sunkCount: number;
@@ -100,6 +103,8 @@ export interface SanitizedRoomState {
   turnDeadline: number | null;
   winnerId: string | null;
   winReason: "sunk_all" | "forfeit" | null;
+  /** Daftar ID pemain yang sudah menyetujui tanding ulang */
+  rematchRequests: string[];
   youId: string;
   /** Armada milik pemain ini */
   myFleet: PlacedShip[];
@@ -107,8 +112,8 @@ export interface SanitizedRoomState {
   incomingShots: ShotRecord[];
   /** Tembakan saya ke papan lawan */
   outgoingShots: ShotRecord[];
-  /** Hasil ping sonar saya ke papan lawan */
-  mySonarPings: SonarPingRecord[];
+  /** Hasil pemindaian UAV 3x3 saya ke papan lawan */
+  myUavScans: UavScanRecord[];
   /** Posisi kapal lawan yang SUDAH tenggelam (atau semua saat game selesai) */
   revealedEnemyShips: PlacedShip[];
   /** Daftar ID kapal lawan yang sudah tenggelam */
@@ -121,7 +126,7 @@ export interface SanitizedRoomState {
 
 export interface BattleEvent {
   seq: number;
-  kind: "shot" | "sonar" | "start" | "ready" | "rematch" | "forfeit";
+  kind: "shot" | "uav" | "start" | "ready" | "rematch" | "forfeit" | "timeout";
   actorId: string;
   actorName: string;
   row?: number;
@@ -130,6 +135,7 @@ export interface BattleEvent {
   shipId?: ShipId;
   shipName?: string;
   contacts?: number;
+  detected?: boolean;
   bonusTurn?: boolean;
   ts: number;
 }

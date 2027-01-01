@@ -73,7 +73,7 @@ export default function MainMenu({
   const [difficulty, setDifficulty] = useState<Difficulty>("medium");
   const [options, setOptions] = useState<RoomOptions>({
     bonusTurnOnHit: true,
-    sonarEnabled: true,
+    uavEnabled: true,
     noTouch: false,
     turnSeconds: 0,
   });
@@ -168,7 +168,7 @@ export default function MainMenu({
             Radar Taktis Laut Dalam
           </span>
           <h2 className="mt-3 text-3xl font-bold leading-tight text-white sm:text-4xl">
-            Sembunyikan 5 kapal selam, pindai sonar, & tenggelamkan armada lawan.
+            Sembunyikan 5 kapal selam, kirim UAV pengintai, & tenggelamkan armada lawan.
           </h2>
           <p className="mt-2 text-sm text-slate-400 sm:text-base">
             Mainkan duel 10×10 secara online bersama teman (tanpa NPC), uji strategi
@@ -523,7 +523,7 @@ export default function MainMenu({
                   {[
                     "Susun 5 kapal selam di papan 10×10 (manual atau acak).",
                     "Luncurkan torpedo pertama ke koordinat yang disorot.",
-                    "Gunakan Ping Sonar 3×3 untuk mendeteksi jumlah kontak.",
+                    "Kirim UAV Recon 3×3 (3× pakai) untuk mendeteksi kapal selam.",
                     "Lacak petak di sekitar tanda HIT hingga kapal tenggelam.",
                     "Bebas tembak hingga seluruh armada latihan habis!",
                   ].map((step, i) => (
@@ -604,7 +604,7 @@ export default function MainMenu({
                           </div>
                           <div className="mt-0.5 flex flex-wrap gap-1.5 text-[10px] text-slate-400">
                             <span>{r.options.bonusTurnOnHit ? "Bonus Hit" : "Bergantian"}</span>
-                            {r.options.sonarEnabled && <span>• Sonar</span>}
+                            {r.options.uavEnabled && <span>• UAV 3×</span>}
                             {r.options.noTouch && <span>• Jarak 1</span>}
                             {r.options.turnSeconds > 0 && (
                               <span>• {r.options.turnSeconds}s</span>
@@ -668,8 +668,8 @@ export default function MainMenu({
                 </div>
                 <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-3 text-[11px] leading-relaxed text-slate-300">
                   <strong className="text-emerald-300">Tips Taktis:</strong> Sebar kapalmu
-                  secara mendatar & tegak. Gunakan <strong>Ping Sonar 3×3</strong> untuk
-                  mempersempit pencarian di area kosong!
+                  secara mendatar & tegak. Gunakan <strong>UAV Recon 3×3 (3× pakai)</strong> untuk
+                  mendeteksi lokasi kapal selam di area kosong!
                 </div>
               </div>
             )}
@@ -708,16 +708,16 @@ function RuleToggles({
 
       <button
         type="button"
-        onClick={() => onChange({ ...options, sonarEnabled: !options.sonarEnabled })}
+        onClick={() => onChange({ ...options, uavEnabled: !options.uavEnabled })}
         className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition ${
-          options.sonarEnabled
+          options.uavEnabled
             ? "border-amber-400/45 bg-amber-500/10 text-amber-100"
             : "border-slate-700/80 bg-slate-950/50 text-slate-400"
         }`}
       >
-        <span>1× Ping Sonar 3×3</span>
+        <span>3× UAV Recon 3×3</span>
         <span className="font-mono-tech text-[10px] font-bold">
-          {options.sonarEnabled ? "ON" : "OFF"}
+          {options.uavEnabled ? "ON" : "OFF"}
         </span>
       </button>
 

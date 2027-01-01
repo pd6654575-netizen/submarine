@@ -90,12 +90,12 @@ export default function RulesModal({ open, onClose }: RulesModalProps) {
             <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
               <h4 className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-300">
                 <Radar className="h-3.5 w-3.5" />
-                Ping Sonar 3×3
+                UAV Recon 3×3 (3×)
               </h4>
               <p className="text-[11px] leading-relaxed text-slate-400">
-                Bila aktif, tiap pemain punya 1× Ping Sonar untuk memindai area 3×3.
-                Sonar menampilkan <strong>jumlah sel kapal</strong> yang belum kena di area itu
-                tanpa menghabiskan giliran tembak!
+                Bila aktif, tiap pemain punya <strong>3× UAV Recon</strong> untuk memindai
+                area 3×3. UAV memberi tahu apakah ada kapal selam di jangkauan tersebut
+                beserta jumlah selnya tanpa menghabiskan giliran tembak!
               </p>
             </div>
             <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
@@ -115,8 +115,9 @@ export default function RulesModal({ open, onClose }: RulesModalProps) {
             <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-400">
               <div><kbd className="font-mono-tech rounded bg-slate-800 px-1.5 py-0.5 text-emerald-300">R</kbd> Putar kapal (H/V)</div>
               <div><kbd className="font-mono-tech rounded bg-slate-800 px-1.5 py-0.5 text-emerald-300">A</kbd> Acak armada</div>
-              <div><kbd className="font-mono-tech rounded bg-slate-800 px-1.5 py-0.5 text-emerald-300">S</kbd> Mode Ping Sonar</div>
+              <div><kbd className="font-mono-tech rounded bg-slate-800 px-1.5 py-0.5 text-emerald-300">S</kbd> Mode UAV 3×3</div>
               <div><kbd className="font-mono-tech rounded bg-slate-800 px-1.5 py-0.5 text-emerald-300">M</kbd> Mute / Unmute SFX</div>
+              <div><kbd className="font-mono-tech rounded bg-slate-800 px-1.5 py-0.5 text-emerald-300">Esc</kbd> Batal bidik UAV</div>
             </div>
           </div>
         </div>

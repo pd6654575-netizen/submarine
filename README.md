@@ -17,7 +17,7 @@ Game strategi menyembunyikan kapal selam di papan **10×10** (`A1–J10`) yang d
 3. **Lokal (2 Pemain Pass & Play — 1 Layar)**
    - Bermain bergantian di 1 perangkat dengan **Tirai Privasi Layar** di antara penempatan & pergantian giliran agar posisi armada tetap rahasia.
 4. **Latihan (Panduan Interaktif 5 Langkah)**
-   - Panduan langsung menyusun armada, menembak sasaran yang disorot, memindai dengan **Ping Sonar 3×3**, melacak kapal hingga tenggelam, dan opsi *Lihat Jawaban*.
+   - Panduan langsung menyusun armada, menembak sasaran yang disorot, mengirim **UAV Recon 3×3 (3× pakai)**, melacak kapal hingga tenggelam, dan opsi *Lihat Jawaban*.
 
 ## Susunan Armada (5 Kapal Selam • 17 Sel)
 
@@ -32,18 +32,19 @@ Game strategi menyembunyikan kapal selam di papan **10×10** (`A1–J10`) yang d
 ## Opsi Aturan & Fitur Tambahan
 
 - **Hit = Tembak Lagi** (bonus giliran saat mengenai sasaran) atau giliran bergantian.
-- **1× Ping Sonar 3×3** per pemain untuk mendeteksi jumlah sel kapal di area 3×3.
+- **3× UAV Recon 3×3** per pemain untuk mendeteksi kapal selam di jangkauan area 3×3.
 - **Kapal Tanpa Bersentuhan** (opsional aturan jarak 1 sel termasuk diagonal).
 - **Timer Giliran** (Bebas / 30 detik / 60 detik) untuk mode Classic Online.
 - **Siluet SVG Kapal Selam Top-Down**, animasi riak air, ledakan hit/tenggelam, & micro-shake layar.
-- **Efek Suara Web Audio Synthesizer** (sonar ping, torpedo hit/miss, alarm tenggelam, kemenangan) tanpa file audio eksternal.
+- **Efek Suara Web Audio Synthesizer** (UAV sweep, torpedo hit/miss, alarm tenggelam, kemenangan) tanpa file audio eksternal.
 - **Responsif Desktop & Mobile** dengan tab switcher `Radar Lawan` / `Armada Kamu`.
 
 ## Pintasan Keyboard
 
 - `R` — Putar kapal (`Mendatar` / `Tegak`) saat menyusun armada
 - `A` — Acak formasi armada saat menyusun armada
-- `S` — Aktifkan / nonaktifkan mode bidik **Ping Sonar 3×3**
+- `S` — Aktifkan / nonaktifkan mode bidik **UAV Recon 3×3** (saat giliran aktif & masih punya sisa)
+- `Esc` — Batalkan mode bidik UAV
 - `M` — Mute / Unmute efek suara
 
 ## Backend Penyimpanan Room Online

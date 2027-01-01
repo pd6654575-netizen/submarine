@@ -11,6 +11,7 @@ import {
   Flag,
   GraduationCap,
   HelpCircle,
+  Plane,
   Radar,
   RotateCcw,
   Shield,
@@ -24,16 +25,18 @@ import {
 import { chooseBotShot } from "@/lib/ai";
 import {
   FLEET_SPECS,
+  UAV_MAX_CHARGES,
   buildPracticeEnemyFleet,
   canPlaceShip,
-  countSonarContacts,
   evaluateShot,
   formatCoord,
+  formatUavRange,
   generateRandomFleet,
   getShipSpec,
   getSunkShipIds,
   getSunkShips,
   hasShotAt,
+  scanUavArea,
 } from "@/lib/engine";
 import { sfx } from "@/lib/sound";
 import type {
@@ -47,7 +50,7 @@ import type {
   SanitizedRoomState,
   ShipId,
   ShotRecord,
-  SonarPingRecord,
+  UavScanRecord,
 } from "@/lib/types";
 import FleetStatus from "./FleetStatus";
 import MainMenu from "./MainMenu";
@@ -71,12 +74,12 @@ interface LocalGameState {
   options: RoomOptions;
   p1Fleet: PlacedShip[];
   p2Fleet: PlacedShip[];
-  p1Incoming: ShotRecord[]; // shots by p2 on p1
-  p2Incoming: ShotRecord[]; // shots by p1 on p2
-  p1SonarPings: SonarPingRecord[];
-  p2SonarPings: SonarPingRecord[];
-  p1SonarCharges: number;
-  p2SonarCharges: number;
+  p1Incoming: ShotRecord[];
+  p2Incoming: ShotRecord[];
+  p1UavScans: UavScanRecord[];
+  p2UavScans: UavScanRecord[];
+  p1UavCharges: number;
+  p2UavCharges: number;
   activePlayer: 1 | 2;
   pendingNextPlayer: 1 | 2 | null;
   turnNumber: number;
@@ -91,10 +94,10 @@ interface BotGameState {
   options: RoomOptions;
   playerFleet: PlacedShip[];
   botFleet: PlacedShip[];
-  playerIncoming: ShotRecord[]; // shots by bot
-  botIncoming: ShotRecord[]; // shots by player
-  sonarPings: SonarPingRecord[];
-  sonarCharges: number;
+  playerIncoming: ShotRecord[];
+  botIncoming: ShotRecord[];
+  uavScans: UavScanRecord[];
+  uavCharges: number;
   turn: "player" | "bot";
   turnNumber: number;
   winner: "player" | "bot" | null;
@@ -107,23 +110,25 @@ interface PracticeState {
   playerFleet: PlacedShip[];
   enemyFleet: PlacedShip[];
   shots: ShotRecord[];
-  sonarPings: SonarPingRecord[];
-  sonarCharges: number;
+  uavScans: UavScanRecord[];
+  uavCharges: number;
   revealEnemy: boolean;
   banner: string;
 }
-
-const DEFAULT_OPTIONS: RoomOptions = {
-  bonusTurnOnHit: true,
-  sonarEnabled: true,
-  noTouch: false,
-  turnSeconds: 0,
-};
 
 function nextUnplacedShip(fleet: PlacedShip[]): ShipId | null {
   const placed = new Set(fleet.map((s) => s.id));
   const next = FLEET_SPECS.find((s) => !placed.has(s.id));
   return next ? next.id : null;
+}
+
+function clearRoomUrlParam() {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (url.searchParams.has("room")) {
+    url.searchParams.delete("room");
+    window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+  }
 }
 
 export default function SubmarineApp() {
@@ -135,16 +140,16 @@ export default function SubmarineApp() {
   const [initialJoinCode, setInitialJoinCode] = useState("");
   const [copiedKey, setCopiedKey] = useState<"code" | "link" | null>(null);
 
-  // Mobile battle board tab
+  // Mobile battle board tab (shared across ALL modes)
   const [mobileBoard, setMobileBoard] = useState<"enemy" | "mine">("enemy");
 
-  // Placement workbench state (shared across modes when placing)
+  // Placement workbench state
   const [draftFleet, setDraftFleet] = useState<PlacedShip[]>([]);
   const [selectedShipId, setSelectedShipId] = useState<ShipId | null>(FLEET_SPECS[0].id);
   const [orientation, setOrientation] = useState<Orientation>("H");
 
-  // Active sonar targeting mode
-  const [sonarAim, setSonarAim] = useState(false);
+  // Active UAV 3x3 targeting mode
+  const [uavAim, setUavAim] = useState(false);
 
   // Visual micro-shake triggers
   const [shakeEnemy, setShakeEnemy] = useState(false);
@@ -154,13 +159,17 @@ export default function SubmarineApp() {
   const [onlineSession, setOnlineSession] = useState<OnlineSession | null>(null);
   const [roomState, setRoomState] = useState<SanitizedRoomState | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
+  const sseConnectedRef = useRef(false);
   const lastEventSeqRef = useRef<number>(0);
+  const lastOutcomeKeyRef = useRef<string | null>(null);
+  const timeoutSentTurnRef = useRef<number | null>(null);
 
   // Timer display for online
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
 
-  // Bot mode state
+  // Bot mode state + ref (prevents StrictMode double-turn bug)
   const [botGame, setBotGame] = useState<BotGameState | null>(null);
+  const botGameRef = useRef<BotGameState | null>(null);
   const botTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Local mode state
@@ -170,14 +179,22 @@ export default function SubmarineApp() {
   const [practice, setPractice] = useState<PracticeState | null>(null);
 
   // Toast banner
-  const [toast, setToast] = useState<{ text: string; tone: "emerald" | "amber" | "rose" | "sky" } | null>(null);
+  const [toast, setToast] = useState<{
+    text: string;
+    tone: "emerald" | "amber" | "rose" | "sky";
+  } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const commitBotGame = useCallback((next: BotGameState | null) => {
+    botGameRef.current = next;
+    setBotGame(next);
+  }, []);
 
   const showToast = useCallback(
     (text: string, tone: "emerald" | "amber" | "rose" | "sky" = "emerald") => {
       setToast({ text, tone });
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = setTimeout(() => setToast(null), 2600);
+      toastTimerRef.current = setTimeout(() => setToast(null), 2800);
     },
     []
   );
@@ -193,6 +210,10 @@ export default function SubmarineApp() {
       setTimeout(() => setShakeMine(false), 420);
     }
   }, []);
+
+  useEffect(() => {
+    sseConnectedRef.current = sseConnected;
+  }, [sseConnected]);
 
   // Init mute state & URL ?room= code & session restore
   useEffect(() => {
@@ -231,10 +252,10 @@ export default function SubmarineApp() {
     setDraftFleet(fleet);
     setSelectedShipId(nextUnplacedShip(fleet));
     setOrientation("H");
-    setSonarAim(false);
+    setUavAim(false);
   }, []);
 
-  // Clear pending bot timer on unmount
+  // Clear timers on unmount
   useEffect(() => {
     return () => {
       if (botTimerRef.current) clearTimeout(botTimerRef.current);
@@ -242,7 +263,21 @@ export default function SubmarineApp() {
     };
   }, []);
 
-  // Online SSE subscription + fallback polling
+  // Auto-reset UAV targeting whenever turn/phase changes
+  useEffect(() => {
+    setUavAim(false);
+  }, [
+    mode,
+    roomState?.phase,
+    roomState?.turnPlayerId,
+    botGame?.phase,
+    botGame?.turn,
+    localGame?.phase,
+    localGame?.activePlayer,
+    practice?.phase,
+  ]);
+
+  // Online SSE subscription + fallback polling (ONLY when SSE is disconnected!)
   useEffect(() => {
     if (mode !== "classic" || !onlineSession) return;
     let active = true;
@@ -279,32 +314,45 @@ export default function SubmarineApp() {
                 "sky"
               );
             }
-          } else if (ev.kind === "sonar") {
-            sfx.sonarPing();
+          } else if (ev.kind === "uav") {
+            sfx.uavScan();
+            const rangeLabel = formatUavRange(ev.row ?? 0, ev.col ?? 0);
             if (ev.actorId === next.youId) {
               showToast(
-                `Sonar mendeteksi ${ev.contacts ?? 0} sel kapal di sekitar ${formatCoord(ev.row ?? 0, ev.col ?? 0)}.`,
-                "amber"
+                ev.detected
+                  ? `UAV mendeteksi ${ev.contacts ?? 0} sel kapal selam di area ${rangeLabel}!`
+                  : `UAV: area ${rangeLabel} bersih (0 kontak).`,
+                ev.detected ? "amber" : "sky"
               );
             } else {
-              showToast(`${ev.actorName} memancarkan Ping Sonar!`, "sky");
+              showToast(`${ev.actorName} mengirim UAV 3×3 di area ${rangeLabel}!`, "sky");
             }
           } else if (ev.kind === "start") {
-            sfx.sonarPing();
+            sfx.uavScan();
             showToast(`Pertempuran dimulai! Giliran ${ev.actorName}.`, "emerald");
+          } else if (ev.kind === "timeout") {
+            showToast(`Waktu ${ev.actorName} habis! Giliran berpindah.`, "amber");
           } else if (ev.kind === "rematch") {
+            lastOutcomeKeyRef.current = null;
             resetWorkbench([]);
-            showToast("Tanding ulang! Atur ulang posisi armadamu.", "sky");
+            showToast("Tanding ulang disetujui! Atur ulang armadamu.", "sky");
           }
         }
       }
 
-      if (next.phase === "finished" && next.winnerId && next.lastEvent && next.lastEvent.seq === lastEventSeqRef.current) {
-        if (next.winnerId === next.youId) {
-          sfx.victory();
-        } else {
-          sfx.defeat();
+      // Play victory/defeat SFX EXACTLY ONCE per finished match
+      if (next.phase === "finished" && next.winnerId) {
+        const outcomeKey = `${next.code}:${next.winnerId}:${next.lastEvent?.seq ?? 0}`;
+        if (lastOutcomeKeyRef.current !== outcomeKey) {
+          lastOutcomeKeyRef.current = outcomeKey;
+          if (next.winnerId === next.youId) {
+            sfx.victory();
+          } else {
+            sfx.defeat();
+          }
         }
+      } else if (next.phase === "placement" || next.phase === "lobby") {
+        lastOutcomeKeyRef.current = null;
       }
     };
 
@@ -334,8 +382,9 @@ export default function SubmarineApp() {
       }
     });
 
-    // Polling fallback in case SSE is interrupted
+    // Polling fallback ONLY when SSE is down (prevents double polling on Neon)
     const poll = setInterval(async () => {
+      if (sseConnectedRef.current) return;
       try {
         const res = await fetch(
           `/api/rooms/${encodeURIComponent(onlineSession.code)}?playerId=${encodeURIComponent(
@@ -364,25 +413,63 @@ export default function SubmarineApp() {
       es.close();
       clearInterval(poll);
       setSseConnected(false);
+      sseConnectedRef.current = false;
     };
   }, [mode, onlineSession, resetWorkbench, showToast, triggerShake]);
 
-  // Countdown timer display for online turn limit
+  // --- Online API Actions ---
+  const sendRoomAction = useCallback(
+    async (payload: Record<string, unknown>) => {
+      if (!onlineSession) return;
+      try {
+        const res = await fetch(
+          `/api/rooms/${encodeURIComponent(onlineSession.code)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...payload,
+              playerId: onlineSession.playerId,
+              playerToken: onlineSession.playerToken,
+            }),
+          }
+        );
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data.error || "Aksi gagal.", "rose");
+          return;
+        }
+        if (data.state) {
+          setRoomState(data.state);
+        }
+      } catch {
+        showToast("Koneksi terputus sementara.", "rose");
+      }
+    },
+    [onlineSession, showToast]
+  );
+
+  // Real countdown timer + server-verified timeout trigger for online mode
   useEffect(() => {
     if (mode !== "classic" || !roomState?.turnDeadline || roomState.phase !== "battle") {
       setTimeLeft(null);
       return;
     }
+    const turnNo = roomState.turnNumber;
+    const deadline = roomState.turnDeadline;
     const update = () => {
-      const diff = Math.max(0, Math.ceil((roomState.turnDeadline! - Date.now()) / 1000));
+      const diff = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
       setTimeLeft(diff);
+      if (diff <= 0 && timeoutSentTurnRef.current !== turnNo) {
+        timeoutSentTurnRef.current = turnNo;
+        void sendRoomAction({ action: "timeout" });
+      }
     };
     update();
     const id = setInterval(update, 500);
     return () => clearInterval(id);
-  }, [mode, roomState?.turnDeadline, roomState?.phase]);
+  }, [mode, roomState?.turnDeadline, roomState?.phase, roomState?.turnNumber, sendRoomAction]);
 
-  // --- Online API Actions ---
   const createOnlineRoom = async (params: {
     hostName: string;
     visibility: RoomVisibility;
@@ -405,6 +492,9 @@ export default function SubmarineApp() {
       };
       window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(sess));
       lastEventSeqRef.current = 0;
+      lastOutcomeKeyRef.current = null;
+      timeoutSentTurnRef.current = null;
+      clearRoomUrlParam();
       setOnlineSession(sess);
       setRoomState(data.state);
       resetWorkbench([]);
@@ -437,6 +527,9 @@ export default function SubmarineApp() {
       };
       window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(sess));
       lastEventSeqRef.current = 0;
+      lastOutcomeKeyRef.current = null;
+      timeoutSentTurnRef.current = null;
+      clearRoomUrlParam();
       setOnlineSession(sess);
       setRoomState(data.state);
       resetWorkbench([]);
@@ -449,39 +542,11 @@ export default function SubmarineApp() {
     }
   };
 
-  const sendRoomAction = useCallback(
-    async (payload: Record<string, unknown>) => {
-      if (!onlineSession) return;
-      try {
-        const res = await fetch(
-          `/api/rooms/${encodeURIComponent(onlineSession.code)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              ...payload,
-              playerId: onlineSession.playerId,
-              playerToken: onlineSession.playerToken,
-            }),
-          }
-        );
-        const data = await res.json();
-        if (!res.ok) {
-          showToast(data.error || "Aksi gagal.", "rose");
-          return;
-        }
-        if (data.state) {
-          setRoomState(data.state);
-        }
-      } catch {
-        showToast("Koneksi terputus sementara.", "rose");
-      }
-    },
-    [onlineSession, showToast]
-  );
-
   const leaveToMenu = useCallback(async () => {
-    if (botTimerRef.current) clearTimeout(botTimerRef.current);
+    if (botTimerRef.current) {
+      clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
     if (mode === "classic" && onlineSession) {
       await sendRoomAction({ action: "leave" });
       try {
@@ -492,15 +557,19 @@ export default function SubmarineApp() {
       setOnlineSession(null);
       setRoomState(null);
       lastEventSeqRef.current = 0;
+      lastOutcomeKeyRef.current = null;
+      timeoutSentTurnRef.current = null;
     }
-    setBotGame(null);
+    clearRoomUrlParam();
+    setInitialJoinCode("");
+    commitBotGame(null);
     setLocalGame(null);
     setPractice(null);
     setErrorMsg(null);
-    setSonarAim(false);
+    setUavAim(false);
     setMode("menu");
     sfx.click();
-  }, [mode, onlineSession, sendRoomAction]);
+  }, [commitBotGame, mode, onlineSession, sendRoomAction]);
 
   // --- Mode Starters ---
   const startBotMode = (params: {
@@ -508,9 +577,14 @@ export default function SubmarineApp() {
     difficulty: Difficulty;
     options: RoomOptions;
   }) => {
+    if (botTimerRef.current) {
+      clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
     sfx.click();
     resetWorkbench([]);
-    setBotGame({
+    setMobileBoard("enemy");
+    commitBotGame({
       phase: "placement",
       playerName: params.playerName,
       difficulty: params.difficulty,
@@ -519,8 +593,8 @@ export default function SubmarineApp() {
       botFleet: generateRandomFleet(params.options.noTouch),
       playerIncoming: [],
       botIncoming: [],
-      sonarPings: [],
-      sonarCharges: params.options.sonarEnabled ? 1 : 0,
+      uavScans: [],
+      uavCharges: params.options.uavEnabled ? UAV_MAX_CHARGES : 0,
       turn: "player",
       turnNumber: 1,
       winner: null,
@@ -536,6 +610,7 @@ export default function SubmarineApp() {
   }) => {
     sfx.click();
     resetWorkbench([]);
+    setMobileBoard("enemy");
     setLocalGame({
       phase: "place_p1",
       p1Name: params.p1Name,
@@ -545,10 +620,10 @@ export default function SubmarineApp() {
       p2Fleet: [],
       p1Incoming: [],
       p2Incoming: [],
-      p1SonarPings: [],
-      p2SonarPings: [],
-      p1SonarCharges: params.options.sonarEnabled ? 1 : 0,
-      p2SonarCharges: params.options.sonarEnabled ? 1 : 0,
+      p1UavScans: [],
+      p2UavScans: [],
+      p1UavCharges: params.options.uavEnabled ? UAV_MAX_CHARGES : 0,
+      p2UavCharges: params.options.uavEnabled ? UAV_MAX_CHARGES : 0,
       activePlayer: 1,
       pendingNextPlayer: null,
       turnNumber: 1,
@@ -561,14 +636,15 @@ export default function SubmarineApp() {
   const startPracticeMode = () => {
     sfx.click();
     resetWorkbench([]);
+    setMobileBoard("enemy");
     setPractice({
       phase: "placement",
       step: 1,
       playerFleet: [],
       enemyFleet: buildPracticeEnemyFleet(),
       shots: [],
-      sonarPings: [],
-      sonarCharges: 2,
+      uavScans: [],
+      uavCharges: UAV_MAX_CHARGES,
       revealEnemy: false,
       banner: "Langkah 1/5: Susun 5 kapal selam di papan (klik manual atau tekan Acak).",
     });
@@ -586,10 +662,47 @@ export default function SubmarineApp() {
       : false;
 
   const isPlacingPhase =
-    (mode === "classic" && roomState?.phase === "placement" && !roomState.players.find((p) => p?.id === roomState.youId)?.placementDone) ||
+    (mode === "classic" &&
+      roomState?.phase === "placement" &&
+      !roomState.players.find((p) => p?.id === roomState.youId)?.placementDone) ||
     (mode === "bot" && botGame?.phase === "placement") ||
     (mode === "local" && (localGame?.phase === "place_p1" || localGame?.phase === "place_p2")) ||
     (mode === "practice" && practice?.phase === "placement");
+
+  // Compute whether current player can legally activate UAV targeting right now
+  const canUseUavNow = useMemo(() => {
+    if (mode === "classic" && roomState) {
+      const me = roomState.players.find((p) => p?.id === roomState.youId);
+      return Boolean(
+        roomState.phase === "battle" &&
+          roomState.options.uavEnabled &&
+          me &&
+          me.uavCharges > 0 &&
+          roomState.turnPlayerId === me.id
+      );
+    }
+    if (mode === "bot" && botGame) {
+      return (
+        botGame.phase === "battle" &&
+        botGame.options.uavEnabled &&
+        botGame.uavCharges > 0 &&
+        botGame.turn === "player"
+      );
+    }
+    if (mode === "local" && localGame) {
+      const charges =
+        localGame.activePlayer === 1 ? localGame.p1UavCharges : localGame.p2UavCharges;
+      return (
+        localGame.phase === "battle" &&
+        localGame.options.uavEnabled &&
+        charges > 0
+      );
+    }
+    if (mode === "practice" && practice) {
+      return practice.phase === "battle" && practice.uavCharges > 0;
+    }
+    return false;
+  }, [mode, roomState, botGame, localGame, practice]);
 
   const handlePlaceCell = (row: number, col: number) => {
     if (!selectedShipId) return;
@@ -631,11 +744,12 @@ export default function SubmarineApp() {
   }, [currentNoTouch]);
 
   const handleRotate = useCallback(() => {
+    if (!selectedShipId) return;
     setOrientation((o) => (o === "H" ? "V" : "H"));
     sfx.rotate();
-  }, []);
+  }, [selectedShipId]);
 
-  // Keyboard shortcuts: R rotate, A randomize, S toggle sonar, M mute
+  // Keyboard shortcuts: R rotate, A randomize, S toggle UAV (only when legal!), Esc cancel UAV, M mute
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -645,128 +759,149 @@ export default function SubmarineApp() {
       const key = e.key.toLowerCase();
       if (key === "m") {
         toggleMute();
+      } else if (key === "escape" && uavAim) {
+        setUavAim(false);
+        sfx.click();
       } else if (key === "r" && isPlacingPhase) {
         e.preventDefault();
         handleRotate();
       } else if (key === "a" && isPlacingPhase) {
         e.preventDefault();
         handleRandomize();
-      } else if (key === "s" && !isPlacingPhase && mode !== "menu") {
-        setSonarAim((prev) => !prev);
+      } else if (key === "s" && canUseUavNow) {
+        e.preventDefault();
+        sfx.click();
+        setUavAim((prev) => !prev);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleRandomize, handleRotate, isPlacingPhase, mode, toggleMute]);
+  }, [canUseUavNow, handleRandomize, handleRotate, isPlacingPhase, toggleMute, uavAim]);
 
-  // --- Bot AI turn execution ---
-  const runBotTurn = useCallback(
-    (state: BotGameState) => {
-      if (state.phase !== "battle" || state.turn !== "bot") return;
-      botTimerRef.current = setTimeout(() => {
-        setBotGame((prev) => {
-          if (!prev || prev.phase !== "battle" || prev.turn !== "bot") return prev;
-          const sunkIds = getSunkShipIds(prev.playerFleet, prev.playerIncoming);
-          const coord = chooseBotShot(
-            prev.difficulty,
-            prev.playerIncoming,
-            sunkIds,
-            prev.options.noTouch
-          );
-          const evalRes = evaluateShot(
-            prev.playerFleet,
-            prev.playerIncoming,
-            coord.row,
-            coord.col
-          );
-          const shot: ShotRecord = {
-            row: coord.row,
-            col: coord.col,
-            result: evalRes.result,
-            shipId: evalRes.ship?.id,
-            turn: prev.turnNumber,
-            by: "bot",
-          };
-          const nextIncoming = [...prev.playerIncoming, shot];
-          const shipName = evalRes.ship ? getShipSpec(evalRes.ship.id).name : "";
+  // --- Bot AI turn execution (side-effect FREE updater — StrictMode safe!) ---
+  const runBotTurn = useCallback(() => {
+    if (botTimerRef.current) {
+      clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
+    botTimerRef.current = setTimeout(() => {
+      botTimerRef.current = null;
+      const prev = botGameRef.current;
+      if (!prev || prev.phase !== "battle" || prev.turn !== "bot") return;
 
-          if (evalRes.result === "sunk") {
-            sfx.shipSunk();
-            triggerShake("mine");
-          } else if (evalRes.result === "hit") {
-            sfx.torpedoHit();
-            triggerShake("mine");
-          } else {
-            sfx.torpedoMiss();
-          }
+      const sunkIds = getSunkShipIds(prev.playerFleet, prev.playerIncoming);
+      const coord = chooseBotShot(
+        prev.difficulty,
+        prev.playerIncoming,
+        sunkIds,
+        prev.options.noTouch
+      );
+      const evalRes = evaluateShot(
+        prev.playerFleet,
+        prev.playerIncoming,
+        coord.row,
+        coord.col
+      );
+      const shot: ShotRecord = {
+        row: coord.row,
+        col: coord.col,
+        result: evalRes.result,
+        shipId: evalRes.ship?.id,
+        turn: prev.turnNumber,
+        by: "bot",
+      };
+      const nextIncoming = [...prev.playerIncoming, shot];
+      const shipName = evalRes.ship ? getShipSpec(evalRes.ship.id).name : "";
 
-          if (evalRes.allSunk) {
-            sfx.defeat();
-            return {
-              ...prev,
-              playerIncoming: nextIncoming,
-              phase: "finished",
-              winner: "bot",
-              lastBanner: `Bot menenggelamkan ${shipName} dan memenangkan duel!`,
-            };
-          }
+      if (evalRes.result === "sunk") {
+        sfx.shipSunk();
+        triggerShake("mine");
+      } else if (evalRes.result === "hit") {
+        sfx.torpedoHit();
+        triggerShake("mine");
+      } else {
+        sfx.torpedoMiss();
+      }
 
-          const getsBonus =
-            prev.options.bonusTurnOnHit &&
-            (evalRes.result === "hit" || evalRes.result === "sunk");
-
-          const updated: BotGameState = {
-            ...prev,
-            playerIncoming: nextIncoming,
-            turn: getsBonus ? "bot" : "player",
-            turnNumber: prev.turnNumber + 1,
-            lastBanner:
-              evalRes.result === "sunk"
-                ? `Bot menenggelamkan ${shipName} di ${formatCoord(coord.row, coord.col)}!`
-                : evalRes.result === "hit"
-                ? `Bot mengenai kapalmu di ${formatCoord(coord.row, coord.col)}!${getsBonus ? " Bot tembak lagi." : ""}`
-                : `Tembakan bot meleset di ${formatCoord(coord.row, coord.col)}. Giliran kamu!`,
-          };
-
-          if (getsBonus) {
-            runBotTurn(updated);
-          }
-          return updated;
+      if (evalRes.allSunk) {
+        sfx.defeat();
+        commitBotGame({
+          ...prev,
+          playerIncoming: nextIncoming,
+          phase: "finished",
+          winner: "bot",
+          lastBanner: `Bot menenggelamkan ${shipName} dan memenangkan duel!`,
         });
-      }, 680);
-    },
-    [triggerShake]
-  );
+        return;
+      }
+
+      const getsBonus =
+        prev.options.bonusTurnOnHit &&
+        (evalRes.result === "hit" || evalRes.result === "sunk");
+
+      commitBotGame({
+        ...prev,
+        playerIncoming: nextIncoming,
+        turn: getsBonus ? "bot" : "player",
+        turnNumber: prev.turnNumber + 1,
+        lastBanner:
+          evalRes.result === "sunk"
+            ? `Bot menenggelamkan ${shipName} di ${formatCoord(coord.row, coord.col)}!`
+            : evalRes.result === "hit"
+            ? `Bot mengenai kapalmu di ${formatCoord(coord.row, coord.col)}!${getsBonus ? " Bot tembak lagi." : ""}`
+            : `Tembakan bot meleset di ${formatCoord(coord.row, coord.col)}. Giliran kamu!`,
+      });
+
+      if (getsBonus) {
+        runBotTurn();
+      }
+    }, 680);
+  }, [commitBotGame, triggerShake]);
 
   // --- Bot Mode Actions ---
   const handleBotFire = (row: number, col: number) => {
-    if (!botGame || botGame.phase !== "battle" || botGame.turn !== "player") return;
-    if (sonarAim) {
-      if (botGame.sonarCharges <= 0) return;
-      const contacts = countSonarContacts(botGame.botFleet, botGame.botIncoming, row, col);
-      sfx.sonarPing();
-      setSonarAim(false);
-      setBotGame({
-        ...botGame,
-        sonarCharges: botGame.sonarCharges - 1,
-        sonarPings: [...botGame.sonarPings, { row, col, contacts, turn: botGame.turnNumber }],
-        lastBanner: `Sonar mendeteksi ${contacts} sel kapal di sekitar ${formatCoord(row, col)}.`,
+    const current = botGameRef.current;
+    if (!current || current.phase !== "battle" || current.turn !== "player") return;
+
+    if (uavAim) {
+      if (!current.options.uavEnabled || current.uavCharges <= 0) {
+        setUavAim(false);
+        return;
+      }
+      const scan = scanUavArea(current.botFleet, current.botIncoming, row, col);
+      sfx.uavScan();
+      setUavAim(false);
+      commitBotGame({
+        ...current,
+        uavCharges: current.uavCharges - 1,
+        uavScans: [
+          ...current.uavScans,
+          { row, col, contacts: scan.contacts, detected: scan.detected, turn: current.turnNumber },
+        ],
+        lastBanner: scan.detected
+          ? `UAV mendeteksi ${scan.contacts} sel kapal selam di area ${scan.rangeLabel}!`
+          : `UAV: area ${scan.rangeLabel} bersih (0 kontak).`,
       });
-      showToast(`Ping Sonar: ${contacts} kontak di area 3×3!`, "amber");
+      showToast(
+        scan.detected
+          ? `UAV: TERDETEKSI ${scan.contacts} sel di ${scan.rangeLabel}!`
+          : `UAV: Area ${scan.rangeLabel} bersih.`,
+        scan.detected ? "amber" : "sky"
+      );
       return;
     }
 
-    if (hasShotAt(botGame.botIncoming, row, col)) return;
-    const evalRes = evaluateShot(botGame.botFleet, botGame.botIncoming, row, col);
+    if (hasShotAt(current.botIncoming, row, col)) return;
+    const evalRes = evaluateShot(current.botFleet, current.botIncoming, row, col);
     const shot: ShotRecord = {
       row,
       col,
       result: evalRes.result,
       shipId: evalRes.ship?.id,
-      turn: botGame.turnNumber,
+      turn: current.turnNumber,
       by: "player",
     };
-    const nextShots = [...botGame.botIncoming, shot];
+    const nextShots = [...current.botIncoming, shot];
     const shipName = evalRes.ship ? getShipSpec(evalRes.ship.id).name : "";
 
     if (evalRes.result === "sunk") {
@@ -781,35 +916,35 @@ export default function SubmarineApp() {
 
     if (evalRes.allSunk) {
       sfx.victory();
-      setBotGame({
-        ...botGame,
+      commitBotGame({
+        ...current,
         botIncoming: nextShots,
         phase: "finished",
         winner: "player",
-        lastBanner: `Selamat! Seluruh armada Bot telah ditenggelamkan!`,
+        lastBanner: "Selamat! Seluruh armada Bot telah ditenggelamkan!",
       });
       return;
     }
 
     const getsBonus =
-      botGame.options.bonusTurnOnHit &&
+      current.options.bonusTurnOnHit &&
       (evalRes.result === "hit" || evalRes.result === "sunk");
 
-    const updated: BotGameState = {
-      ...botGame,
+    commitBotGame({
+      ...current,
       botIncoming: nextShots,
       turn: getsBonus ? "player" : "bot",
-      turnNumber: botGame.turnNumber + 1,
+      turnNumber: current.turnNumber + 1,
       lastBanner:
         evalRes.result === "sunk"
           ? `Tenggelam! ${shipName} hancur di ${formatCoord(row, col)}!${getsBonus ? " Tembak lagi!" : ""}`
           : evalRes.result === "hit"
           ? `KENA di ${formatCoord(row, col)}!${getsBonus ? " Bonus tembakan!" : ""}`
           : `Meleset di ${formatCoord(row, col)}. Bot sedang membidik...`,
-    };
-    setBotGame(updated);
+    });
+
     if (!getsBonus) {
-      runBotTurn(updated);
+      runBotTurn();
     }
   };
 
@@ -819,25 +954,36 @@ export default function SubmarineApp() {
     const isP1 = localGame.activePlayer === 1;
     const targetFleet = isP1 ? localGame.p2Fleet : localGame.p1Fleet;
     const targetIncoming = isP1 ? localGame.p2Incoming : localGame.p1Incoming;
-    const myCharges = isP1 ? localGame.p1SonarCharges : localGame.p2SonarCharges;
+    const myCharges = isP1 ? localGame.p1UavCharges : localGame.p2UavCharges;
 
-    if (sonarAim) {
-      if (myCharges <= 0) return;
-      const contacts = countSonarContacts(targetFleet, targetIncoming, row, col);
-      sfx.sonarPing();
-      setSonarAim(false);
+    if (uavAim) {
+      if (!localGame.options.uavEnabled || myCharges <= 0) {
+        setUavAim(false);
+        return;
+      }
+      const scan = scanUavArea(targetFleet, targetIncoming, row, col);
+      sfx.uavScan();
+      setUavAim(false);
       setLocalGame({
         ...localGame,
-        p1SonarCharges: isP1 ? myCharges - 1 : localGame.p1SonarCharges,
-        p2SonarCharges: isP1 ? localGame.p2SonarCharges : myCharges - 1,
-        p1SonarPings: isP1
-          ? [...localGame.p1SonarPings, { row, col, contacts, turn: localGame.turnNumber }]
-          : localGame.p1SonarPings,
-        p2SonarPings: isP1
-          ? localGame.p2SonarPings
-          : [...localGame.p2SonarPings, { row, col, contacts, turn: localGame.turnNumber }],
-        lastBanner: `Sonar mendeteksi ${contacts} sel kapal di sekitar ${formatCoord(row, col)}!`,
+        p1UavCharges: isP1 ? myCharges - 1 : localGame.p1UavCharges,
+        p2UavCharges: isP1 ? localGame.p2UavCharges : myCharges - 1,
+        p1UavScans: isP1
+          ? [...localGame.p1UavScans, { row, col, contacts: scan.contacts, detected: scan.detected, turn: localGame.turnNumber }]
+          : localGame.p1UavScans,
+        p2UavScans: isP1
+          ? localGame.p2UavScans
+          : [...localGame.p2UavScans, { row, col, contacts: scan.contacts, detected: scan.detected, turn: localGame.turnNumber }],
+        lastBanner: scan.detected
+          ? `UAV mendeteksi ${scan.contacts} sel kapal selam di area ${scan.rangeLabel}!`
+          : `UAV: area ${scan.rangeLabel} bersih (0 kontak).`,
       });
+      showToast(
+        scan.detected
+          ? `UAV: TERDETEKSI ${scan.contacts} sel di ${scan.rangeLabel}!`
+          : `UAV: Area ${scan.rangeLabel} bersih.`,
+        scan.detected ? "amber" : "sky"
+      );
       return;
     }
 
@@ -889,7 +1035,7 @@ export default function SubmarineApp() {
       p2Incoming: isP1 ? nextShots : localGame.p2Incoming,
       phase: getsBonus ? "battle" : "handoff_battle",
       pendingNextPlayer: getsBonus ? null : nextPlayer,
-      activePlayer: getsBonus ? localGame.activePlayer : localGame.activePlayer,
+      activePlayer: localGame.activePlayer,
       turnNumber: localGame.turnNumber + 1,
       lastBanner:
         evalRes.result === "sunk"
@@ -904,21 +1050,31 @@ export default function SubmarineApp() {
   const handlePracticeAction = (row: number, col: number) => {
     if (!practice || practice.phase !== "battle") return;
 
-    if (sonarAim) {
-      if (practice.sonarCharges <= 0) return;
-      const contacts = countSonarContacts(practice.enemyFleet, practice.shots, row, col);
-      sfx.sonarPing();
-      setSonarAim(false);
+    if (uavAim) {
+      if (practice.uavCharges <= 0) {
+        setUavAim(false);
+        return;
+      }
+      const scan = scanUavArea(practice.enemyFleet, practice.shots, row, col);
+      sfx.uavScan();
+      setUavAim(false);
       const nextStep = practice.step === 3 ? 4 : practice.step;
       setPractice({
         ...practice,
         step: nextStep,
-        sonarCharges: practice.sonarCharges - 1,
-        sonarPings: [...practice.sonarPings, { row, col, contacts, turn: practice.shots.length + 1 }],
+        uavCharges: practice.uavCharges - 1,
+        uavScans: [
+          ...practice.uavScans,
+          { row, col, contacts: scan.contacts, detected: scan.detected, turn: practice.shots.length + 1 },
+        ],
         banner:
           nextStep === 4
-            ? `Bagus! Sonar mendeteksi ${contacts} sel kapal di sekitar ${formatCoord(row, col)}. Langkah 4/5: Tembak area tersebut sampai kapal tenggelam!`
-            : `Sonar mendeteksi ${contacts} sel kapal di sekitar ${formatCoord(row, col)}.`,
+            ? scan.detected
+              ? `Bagus! UAV mendeteksi ${scan.contacts} sel kapal selam di area ${scan.rangeLabel}. Langkah 4/5: Tembak area tersebut sampai kapal tenggelam!`
+              : `Area ${scan.rangeLabel} bersih (0 kontak). Kamu masih punya UAV — pindai sekitar E6!`
+            : scan.detected
+            ? `UAV mendeteksi ${scan.contacts} sel kapal selam di area ${scan.rangeLabel}.`
+            : `UAV: area ${scan.rangeLabel} bersih (0 kontak).`,
       });
       return;
     }
@@ -968,7 +1124,7 @@ export default function SubmarineApp() {
 
     if (practice.step === 2) {
       nextStep = 3;
-      nextBanner = `Tepat sasaran di ${formatCoord(row, col)}! Langkah 3/5: Aktifkan tombol Ping Sonar lalu klik area sekitar E6 untuk memindai.`;
+      nextBanner = `Tepat sasaran di ${formatCoord(row, col)}! Langkah 3/5: Aktifkan tombol UAV Recon lalu klik area sekitar E6 untuk memindai 3×3.`;
     } else if (practice.step === 4 && evalRes.result === "sunk") {
       nextStep = 5;
       nextBanner = `Mantap! ${shipName} tenggelam. Langkah 5/5: Bebas hancurkan sisa armada latihan!`;
@@ -992,15 +1148,14 @@ export default function SubmarineApp() {
     });
   };
 
-  // --- Practice tutorial highlighted cells (must run before any early return) ---
+  // --- Practice tutorial highlighted cells (before early return) ---
   const practiceHighlights: Coord[] = useMemo(() => {
     if (mode !== "practice" || !practice || practice.phase !== "battle") return [];
     if (practice.step === 2) return [{ row: 1, col: 2 }]; // C2 on Leviathan
-    if (practice.step === 3 && sonarAim) return [{ row: 5, col: 4 }]; // E6
+    if (practice.step === 3 && uavAim) return [{ row: 5, col: 4 }]; // E6
     return [];
-  }, [mode, practice, sonarAim]);
+  }, [mode, practice, uavAim]);
 
-  // --- Computed helpers for Menu ---
   if (mode === "menu") {
     return (
       <>
@@ -1022,7 +1177,6 @@ export default function SubmarineApp() {
     );
   }
 
-  // --- Header bar shared across all active modes ---
   const headerBadge =
     mode === "classic"
       ? `ROOM ${roomState?.code ?? onlineSession?.code ?? ""}`
@@ -1114,6 +1268,8 @@ export default function SubmarineApp() {
           const opp = roomState.players.find((p) => p && p.id !== roomState.youId) ?? null;
           const isMyTurn = roomState.turnPlayerId === me.id;
           const mySunkIds = getSunkShipIds(roomState.myFleet, roomState.incomingShots);
+          const myRematchAsked = roomState.rematchRequests.includes(me.id);
+          const oppRematchAsked = opp ? roomState.rematchRequests.includes(opp.id) : false;
           const inviteLink =
             typeof window !== "undefined"
               ? `${window.location.origin}/?room=${roomState.code}`
@@ -1155,7 +1311,6 @@ export default function SubmarineApp() {
                     </div>
                   </div>
 
-                  {/* Players */}
                   <div className="mb-5 grid gap-3 sm:grid-cols-2">
                     {[roomState.players[0], roomState.players[1]].map((p, idx) => (
                       <div
@@ -1189,13 +1344,12 @@ export default function SubmarineApp() {
                     ))}
                   </div>
 
-                  {/* Rules summary */}
                   <div className="mb-5 flex flex-wrap gap-2 text-[11px]">
                     <span className="rounded-full border border-slate-700 bg-slate-900/70 px-3 py-1 text-slate-300">
                       {roomState.options.bonusTurnOnHit ? "Hit = Tembak Lagi" : "Giliran Bergantian"}
                     </span>
                     <span className="rounded-full border border-slate-700 bg-slate-900/70 px-3 py-1 text-slate-300">
-                      {roomState.options.sonarEnabled ? "1× Ping Sonar 3×3" : "Tanpa Sonar"}
+                      {roomState.options.uavEnabled ? "3× UAV Recon 3×3" : "Tanpa UAV"}
                     </span>
                     {roomState.options.noTouch && (
                       <span className="rounded-full border border-amber-400/30 bg-amber-500/10 px-3 py-1 text-amber-200">
@@ -1239,7 +1393,7 @@ export default function SubmarineApp() {
               <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
                 <OceanGrid
                   title="Papan Armada Kamu"
-                  subtitle="Susun 5 kapal selammu — lawan tidak bisa melihatnya"
+                  subtitle="Susun 5 kapal selammu — klik kapal di papan untuk memindahkannya"
                   ships={me.placementDone ? roomState.myFleet : draftFleet}
                   shots={[]}
                   interactive={!me.placementDone}
@@ -1297,11 +1451,9 @@ export default function SubmarineApp() {
             );
           }
 
-          // Battle or Finished
           const isWinner = roomState.winnerId === me.id;
           return (
             <div className="space-y-4">
-              {/* Status banner */}
               <div
                 className={`glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 ${
                   roomState.phase === "finished"
@@ -1326,8 +1478,8 @@ export default function SubmarineApp() {
                           ? "KEMENANGAN ARMADA!"
                           : "ARMADA GUGUR — KALAH"
                         : isMyTurn
-                        ? sonarAim
-                          ? "Mode Ping Sonar Aktif — Pilih pusat 3×3 di radar lawan"
+                        ? uavAim
+                          ? "Mode UAV Aktif — Pilih pusat 3×3 di radar lawan (Esc batal)"
                           : `Giliran Kamu (${me.name}) — Tembak radar lawan!`
                         : `Menunggu ${opp?.name ?? "Lawan"} menembak...`}
                     </div>
@@ -1351,23 +1503,23 @@ export default function SubmarineApp() {
                   )}
 
                   {roomState.phase === "battle" &&
-                    roomState.options.sonarEnabled &&
-                    me.sonarCharges > 0 && (
+                    roomState.options.uavEnabled &&
+                    me.uavCharges > 0 && (
                       <button
                         type="button"
                         disabled={!isMyTurn}
                         onClick={() => {
                           sfx.click();
-                          setSonarAim((v) => !v);
+                          setUavAim((v) => !v);
                         }}
                         className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition disabled:opacity-40 ${
-                          sonarAim
+                          uavAim
                             ? "border-amber-300 bg-amber-400 text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.5)]"
                             : "border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
                         }`}
                       >
-                        <Radar className="h-3.5 w-3.5" />
-                        Sonar 3×3 ({me.sonarCharges})
+                        <Plane className="h-3.5 w-3.5" />
+                        UAV 3×3 ({me.uavCharges})
                       </button>
                     )}
 
@@ -1382,46 +1534,43 @@ export default function SubmarineApp() {
                     </button>
                   )}
 
-                  {roomState.phase === "finished" && (
+                  {roomState.phase === "finished" && opp && (
                     <button
                       type="button"
+                      disabled={myRematchAsked}
                       onClick={() => void sendRoomAction({ action: "rematch" })}
-                      className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110"
+                      className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                        myRematchAsked
+                          ? "cursor-default border border-amber-400/40 bg-amber-500/15 text-amber-200"
+                          : oppRematchAsked
+                          ? "animate-pulse bg-gradient-to-r from-amber-400 to-emerald-400 text-slate-950"
+                          : "bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:brightness-110"
+                      }`}
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
-                      Tanding Ulang
+                      {myRematchAsked
+                        ? "Menunggu Lawan..."
+                        : oppRematchAsked
+                        ? `Setujui Tanding Ulang (${opp.name})`
+                        : "Tanding Ulang"}
                     </button>
+                  )}
+
+                  {roomState.phase === "finished" && !opp && (
+                    <span className="rounded-xl border border-slate-700 bg-slate-900/80 px-3 py-1.5 text-xs text-slate-400">
+                      Lawan meninggalkan room
+                    </span>
                   )}
                 </div>
               </div>
 
-              {/* Mobile switcher */}
-              <div className="grid grid-cols-2 gap-2 lg:hidden">
-                <button
-                  type="button"
-                  onClick={() => setMobileBoard("enemy")}
-                  className={`rounded-xl border py-2 text-xs font-bold ${
-                    mobileBoard === "enemy"
-                      ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-200"
-                      : "border-slate-700 bg-slate-900/60 text-slate-400"
-                  }`}
-                >
-                  Radar Lawan
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileBoard("mine")}
-                  className={`rounded-xl border py-2 text-xs font-bold ${
-                    mobileBoard === "mine"
-                      ? "border-sky-400/60 bg-sky-500/15 text-sky-200"
-                      : "border-slate-700 bg-slate-900/60 text-slate-400"
-                  }`}
-                >
-                  Armada Kamu
-                </button>
-              </div>
+              <MobileBoardSwitcher
+                active={mobileBoard}
+                enemyLabel={`Radar ${opp?.name ?? "Lawan"}`}
+                mineLabel="Armada Kamu"
+                onChange={setMobileBoard}
+              />
 
-              {/* Dual boards */}
               <div className="grid gap-4 lg:grid-cols-[1fr_1fr_280px]">
                 <div className={mobileBoard === "enemy" ? "block" : "hidden lg:block"}>
                   <OceanGrid
@@ -1429,23 +1578,27 @@ export default function SubmarineApp() {
                     subtitle={
                       roomState.phase === "finished"
                         ? "Seluruh posisi armada lawan terbuka"
-                        : sonarAim
-                        ? "Klik pusat area 3×3 untuk Ping Sonar"
+                        : uavAim
+                        ? "Klik pusat area 3×3 untuk UAV Recon"
                         : "Klik petak untuk meluncurkan torpedo"
                     }
                     ships={roomState.revealedEnemyShips}
                     sunkShipIds={roomState.enemySunkShipIds}
                     shots={roomState.outgoingShots}
-                    sonarPings={roomState.mySonarPings}
+                    uavScans={roomState.myUavScans}
                     interactive={roomState.phase === "battle" && isMyTurn}
-                    mode={sonarAim ? "sonar" : "fire"}
-                    accent={sonarAim ? "amber" : "emerald"}
+                    mode={uavAim ? "uav" : "fire"}
+                    accent={uavAim ? "amber" : "emerald"}
                     shake={shakeEnemy}
                     badgeText={`${roomState.enemySunkShipIds.length}/5 Tenggelam`}
                     onCellClick={(r, c) => {
-                      if (sonarAim) {
-                        setSonarAim(false);
-                        void sendRoomAction({ action: "sonar", row: r, col: c });
+                      if (uavAim) {
+                        if (me.uavCharges <= 0) {
+                          setUavAim(false);
+                          return;
+                        }
+                        setUavAim(false);
+                        void sendRoomAction({ action: "uav", row: r, col: c });
                       } else if (!hasShotAt(roomState.outgoingShots, r, c)) {
                         void sendRoomAction({ action: "fire", row: r, col: c });
                       }
@@ -1467,16 +1620,8 @@ export default function SubmarineApp() {
                 </div>
 
                 <div className="space-y-3">
-                  <FleetStatus
-                    title="Target Lawan"
-                    sunkShipIds={roomState.enemySunkShipIds}
-                    compact
-                  />
-                  <FleetStatus
-                    title="Armada Kamu"
-                    sunkShipIds={mySunkIds}
-                    compact
-                  />
+                  <FleetStatus title="Target Lawan" sunkShipIds={roomState.enemySunkShipIds} compact />
+                  <FleetStatus title="Armada Kamu" sunkShipIds={mySunkIds} compact />
                   <RoomChat
                     messages={roomState.chat}
                     youId={roomState.youId}
@@ -1488,7 +1633,6 @@ export default function SubmarineApp() {
           );
         })()}
 
-        {/* Fallback while restoring session */}
         {mode === "classic" && !roomState && (
           <div className="glass-panel mx-auto max-w-md rounded-2xl p-8 text-center">
             <Radar className="mx-auto mb-3 h-10 w-10 animate-pulse text-emerald-300" />
@@ -1513,7 +1657,7 @@ export default function SubmarineApp() {
               <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
                 <OceanGrid
                   title={`Armada ${botGame.playerName}`}
-                  subtitle="Atur 5 kapal selammu sebelum duel melawan Bot"
+                  subtitle="Atur 5 kapal selammu — klik kapal di papan untuk memindahkannya"
                   ships={draftFleet}
                   shots={[]}
                   interactive
@@ -1541,8 +1685,8 @@ export default function SubmarineApp() {
                   onRandomize={handleRandomize}
                   onClear={() => resetWorkbench([])}
                   onConfirm={() => {
-                    sfx.sonarPing();
-                    setBotGame({
+                    sfx.uavScan();
+                    commitBotGame({
                       ...botGame,
                       playerFleet: draftFleet,
                       phase: "battle",
@@ -1587,23 +1731,23 @@ export default function SubmarineApp() {
 
                 <div className="flex items-center gap-2">
                   {botGame.phase === "battle" &&
-                    botGame.options.sonarEnabled &&
-                    botGame.sonarCharges > 0 && (
+                    botGame.options.uavEnabled &&
+                    botGame.uavCharges > 0 && (
                       <button
                         type="button"
                         disabled={botGame.turn !== "player"}
                         onClick={() => {
                           sfx.click();
-                          setSonarAim((v) => !v);
+                          setUavAim((v) => !v);
                         }}
                         className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition disabled:opacity-40 ${
-                          sonarAim
+                          uavAim
                             ? "border-amber-300 bg-amber-400 text-slate-950"
                             : "border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
                         }`}
                       >
-                        <Radar className="h-3.5 w-3.5" />
-                        Sonar 3×3 ({botGame.sonarCharges})
+                        <Plane className="h-3.5 w-3.5" />
+                        UAV 3×3 ({botGame.uavCharges})
                       </button>
                     )}
 
@@ -1626,37 +1770,19 @@ export default function SubmarineApp() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 lg:hidden">
-                <button
-                  type="button"
-                  onClick={() => setMobileBoard("enemy")}
-                  className={`rounded-xl border py-2 text-xs font-bold ${
-                    mobileBoard === "enemy"
-                      ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-200"
-                      : "border-slate-700 bg-slate-900/60 text-slate-400"
-                  }`}
-                >
-                  Radar Bot
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileBoard("mine")}
-                  className={`rounded-xl border py-2 text-xs font-bold ${
-                    mobileBoard === "mine"
-                      ? "border-sky-400/60 bg-sky-500/15 text-sky-200"
-                      : "border-slate-700 bg-slate-900/60 text-slate-400"
-                  }`}
-                >
-                  Armada Kamu
-                </button>
-              </div>
+              <MobileBoardSwitcher
+                active={mobileBoard}
+                enemyLabel="Radar Bot"
+                mineLabel="Armada Kamu"
+                onChange={setMobileBoard}
+              />
 
               <div className="grid gap-4 lg:grid-cols-[1fr_1fr_260px]">
                 <div className={mobileBoard === "enemy" ? "block" : "hidden lg:block"}>
                   <OceanGrid
                     title="Radar Bot"
                     subtitle={
-                      sonarAim ? "Klik pusat 3×3 untuk Ping Sonar" : "Klik petak untuk menembak"
+                      uavAim ? "Klik pusat 3×3 untuk UAV Recon" : "Klik petak untuk menembak"
                     }
                     ships={
                       botGame.phase === "finished"
@@ -1665,10 +1791,10 @@ export default function SubmarineApp() {
                     }
                     sunkShipIds={botSunkIds}
                     shots={botGame.botIncoming}
-                    sonarPings={botGame.sonarPings}
+                    uavScans={botGame.uavScans}
                     interactive={botGame.phase === "battle" && botGame.turn === "player"}
-                    mode={sonarAim ? "sonar" : "fire"}
-                    accent={sonarAim ? "amber" : "emerald"}
+                    mode={uavAim ? "uav" : "fire"}
+                    accent={uavAim ? "amber" : "emerald"}
                     shake={shakeEnemy}
                     badgeText={`${botSunkIds.length}/5 Tenggelam`}
                     onCellClick={handleBotFire}
@@ -1726,6 +1852,7 @@ export default function SubmarineApp() {
                   type="button"
                   onClick={() => {
                     sfx.click();
+                    setMobileBoard("enemy");
                     if (localGame.phase === "handoff_p2_place") {
                       resetWorkbench([]);
                       setLocalGame({ ...localGame, phase: "place_p2" });
@@ -1752,7 +1879,7 @@ export default function SubmarineApp() {
               <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
                 <OceanGrid
                   title={`Armada ${placingP1 ? localGame.p1Name : localGame.p2Name}`}
-                  subtitle="Sembunyikan 5 kapal selammu — lawan dilarang mengintip!"
+                  subtitle="Sembunyikan 5 kapal selammu — klik kapal di papan untuk memindahkan"
                   ships={draftFleet}
                   shots={[]}
                   interactive
@@ -1781,7 +1908,7 @@ export default function SubmarineApp() {
                   onRandomize={handleRandomize}
                   onClear={() => resetWorkbench([])}
                   onConfirm={() => {
-                    sfx.sonarPing();
+                    sfx.uavScan();
                     if (placingP1) {
                       setLocalGame({
                         ...localGame,
@@ -1808,8 +1935,8 @@ export default function SubmarineApp() {
           const myIncoming = isP1 ? localGame.p1Incoming : localGame.p2Incoming;
           const oppFleet = isP1 ? localGame.p2Fleet : localGame.p1Fleet;
           const oppIncoming = isP1 ? localGame.p2Incoming : localGame.p1Incoming;
-          const myPings = isP1 ? localGame.p1SonarPings : localGame.p2SonarPings;
-          const myCharges = isP1 ? localGame.p1SonarCharges : localGame.p2SonarCharges;
+          const myScans = isP1 ? localGame.p1UavScans : localGame.p2UavScans;
+          const myCharges = isP1 ? localGame.p1UavCharges : localGame.p2UavCharges;
           const mySunkIds = getSunkShipIds(myFleet, myIncoming);
           const oppSunkIds = getSunkShipIds(oppFleet, oppIncoming);
 
@@ -1826,7 +1953,7 @@ export default function SubmarineApp() {
                     <div className="text-sm font-bold text-white">
                       {localGame.phase === "finished"
                         ? `${localGame.winner === 1 ? localGame.p1Name : localGame.p2Name} MENANG!`
-                        : `Giliran ${activeName} — ${sonarAim ? "Pilih pusat Sonar 3×3" : "Tembak radar " + oppName}`}
+                        : `Giliran ${activeName} — ${uavAim ? "Pilih pusat UAV 3×3" : "Tembak radar " + oppName}`}
                     </div>
                     <div className="font-mono-tech text-[11px] text-slate-400">
                       {localGame.lastBanner}
@@ -1836,22 +1963,22 @@ export default function SubmarineApp() {
 
                 <div className="flex items-center gap-2">
                   {localGame.phase === "battle" &&
-                    localGame.options.sonarEnabled &&
+                    localGame.options.uavEnabled &&
                     myCharges > 0 && (
                       <button
                         type="button"
                         onClick={() => {
                           sfx.click();
-                          setSonarAim((v) => !v);
+                          setUavAim((v) => !v);
                         }}
                         className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-                          sonarAim
+                          uavAim
                             ? "border-amber-300 bg-amber-400 text-slate-950"
                             : "border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
                         }`}
                       >
-                        <Radar className="h-3.5 w-3.5" />
-                        Sonar 3×3 ({myCharges})
+                        <Plane className="h-3.5 w-3.5" />
+                        UAV 3×3 ({myCharges})
                       </button>
                     )}
 
@@ -1874,35 +2001,46 @@ export default function SubmarineApp() {
                 </div>
               </div>
 
+              <MobileBoardSwitcher
+                active={mobileBoard}
+                enemyLabel={`Radar ${oppName}`}
+                mineLabel={`Armada ${activeName}`}
+                onChange={setMobileBoard}
+              />
+
               <div className="grid gap-4 lg:grid-cols-[1fr_1fr_260px]">
-                <OceanGrid
-                  title={`Radar ${oppName}`}
-                  subtitle="Klik petak untuk menyerang"
-                  ships={
-                    localGame.phase === "finished"
-                      ? oppFleet
-                      : getSunkShips(oppFleet, oppIncoming)
-                  }
-                  sunkShipIds={oppSunkIds}
-                  shots={oppIncoming}
-                  sonarPings={myPings}
-                  interactive={localGame.phase === "battle"}
-                  mode={sonarAim ? "sonar" : "fire"}
-                  accent={sonarAim ? "amber" : "emerald"}
-                  shake={shakeEnemy}
-                  badgeText={`${oppSunkIds.length}/5 Tenggelam`}
-                  onCellClick={handleLocalFire}
-                />
-                <OceanGrid
-                  title={`Armada ${activeName}`}
-                  subtitle="Posisi rahasia milik pemain aktif"
-                  ships={myFleet}
-                  sunkShipIds={mySunkIds}
-                  shots={myIncoming}
-                  accent="sky"
-                  shake={shakeMine}
-                  badgeText={`${5 - mySunkIds.length}/5 Tersisa`}
-                />
+                <div className={mobileBoard === "enemy" ? "block" : "hidden lg:block"}>
+                  <OceanGrid
+                    title={`Radar ${oppName}`}
+                    subtitle={uavAim ? "Klik pusat 3×3 untuk UAV Recon" : "Klik petak untuk menyerang"}
+                    ships={
+                      localGame.phase === "finished"
+                        ? oppFleet
+                        : getSunkShips(oppFleet, oppIncoming)
+                    }
+                    sunkShipIds={oppSunkIds}
+                    shots={oppIncoming}
+                    uavScans={myScans}
+                    interactive={localGame.phase === "battle"}
+                    mode={uavAim ? "uav" : "fire"}
+                    accent={uavAim ? "amber" : "emerald"}
+                    shake={shakeEnemy}
+                    badgeText={`${oppSunkIds.length}/5 Tenggelam`}
+                    onCellClick={handleLocalFire}
+                  />
+                </div>
+                <div className={mobileBoard === "mine" ? "block" : "hidden lg:block"}>
+                  <OceanGrid
+                    title={`Armada ${activeName}`}
+                    subtitle="Posisi rahasia milik pemain aktif"
+                    ships={myFleet}
+                    sunkShipIds={mySunkIds}
+                    shots={myIncoming}
+                    accent="sky"
+                    shake={shakeMine}
+                    badgeText={`${5 - mySunkIds.length}/5 Tersisa`}
+                  />
+                </div>
                 <div className="space-y-3">
                   <FleetStatus title={`Target ${oppName}`} sunkShipIds={oppSunkIds} compact />
                   <FleetStatus title={`Armada ${activeName}`} sunkShipIds={mySunkIds} compact />
@@ -1929,7 +2067,7 @@ export default function SubmarineApp() {
                 <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
                   <OceanGrid
                     title="Papan Latihan Kamu"
-                    subtitle="Pilih kapal di Galangan lalu klik petak, atau tekan Acak (A)"
+                    subtitle="Pilih kapal di Galangan lalu klik petak, atau klik kapal untuk memindahkan"
                     ships={draftFleet}
                     shots={[]}
                     interactive
@@ -1957,7 +2095,7 @@ export default function SubmarineApp() {
                     onRandomize={handleRandomize}
                     onClear={() => resetWorkbench([])}
                     onConfirm={() => {
-                      sfx.sonarPing();
+                      sfx.uavScan();
                       setPractice({
                         ...practice,
                         playerFleet: draftFleet,
@@ -1989,23 +2127,23 @@ export default function SubmarineApp() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {practice.phase === "battle" && practice.sonarCharges > 0 && (
+                  {practice.phase === "battle" && practice.uavCharges > 0 && (
                     <button
                       type="button"
                       onClick={() => {
                         sfx.click();
-                        setSonarAim((v) => !v);
+                        setUavAim((v) => !v);
                       }}
                       className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-                        sonarAim
+                        uavAim
                           ? "border-amber-300 bg-amber-400 text-slate-950"
                           : practice.step === 3
                           ? "animate-pulse border-amber-300 bg-amber-500/25 text-amber-100"
                           : "border-amber-400/50 bg-amber-500/15 text-amber-200"
                       }`}
                     >
-                      <Radar className="h-3.5 w-3.5" />
-                      Ping Sonar ({practice.sonarCharges})
+                      <Plane className="h-3.5 w-3.5" />
+                      UAV 3×3 ({practice.uavCharges})
                     </button>
                   )}
 
@@ -2040,38 +2178,49 @@ export default function SubmarineApp() {
                 </div>
               </div>
 
+              <MobileBoardSwitcher
+                active={mobileBoard}
+                enemyLabel="Sasaran Latihan"
+                mineLabel="Armada Kamu"
+                onChange={setMobileBoard}
+              />
+
               <div className="grid gap-4 lg:grid-cols-[1fr_1fr_260px]">
-                <OceanGrid
-                  title="Armada Sasaran Latihan"
-                  subtitle={
-                    sonarAim
-                      ? "Klik area sekitar E6 untuk memindai sonar 3×3"
-                      : "Klik petak untuk menembakkan torpedo"
-                  }
-                  ships={
-                    practice.revealEnemy || practice.phase === "finished"
-                      ? practice.enemyFleet
-                      : getSunkShips(practice.enemyFleet, practice.shots)
-                  }
-                  sunkShipIds={enemySunkIds}
-                  shots={practice.shots}
-                  sonarPings={practice.sonarPings}
-                  interactive={practice.phase === "battle"}
-                  mode={sonarAim ? "sonar" : "fire"}
-                  highlightCells={practiceHighlights}
-                  accent={sonarAim ? "amber" : "emerald"}
-                  shake={shakeEnemy}
-                  badgeText={`${enemySunkIds.length}/5 Tenggelam`}
-                  onCellClick={handlePracticeAction}
-                />
-                <OceanGrid
-                  title="Armada Kamu"
-                  subtitle="Aman selama mode latihan berlangsung"
-                  ships={practice.playerFleet}
-                  shots={[]}
-                  accent="sky"
-                  badgeText="AMAN"
-                />
+                <div className={mobileBoard === "enemy" ? "block" : "hidden lg:block"}>
+                  <OceanGrid
+                    title="Armada Sasaran Latihan"
+                    subtitle={
+                      uavAim
+                        ? "Klik area sekitar E6 untuk memindai UAV 3×3"
+                        : "Klik petak untuk menembakkan torpedo"
+                    }
+                    ships={
+                      practice.revealEnemy || practice.phase === "finished"
+                        ? practice.enemyFleet
+                        : getSunkShips(practice.enemyFleet, practice.shots)
+                    }
+                    sunkShipIds={enemySunkIds}
+                    shots={practice.shots}
+                    uavScans={practice.uavScans}
+                    interactive={practice.phase === "battle"}
+                    mode={uavAim ? "uav" : "fire"}
+                    highlightCells={practiceHighlights}
+                    accent={uavAim ? "amber" : "emerald"}
+                    shake={shakeEnemy}
+                    badgeText={`${enemySunkIds.length}/5 Tenggelam`}
+                    onCellClick={handlePracticeAction}
+                  />
+                </div>
+                <div className={mobileBoard === "mine" ? "block" : "hidden lg:block"}>
+                  <OceanGrid
+                    title="Armada Kamu"
+                    subtitle="Aman selama mode latihan berlangsung"
+                    ships={practice.playerFleet}
+                    shots={[]}
+                    accent="sky"
+                    badgeText="AMAN"
+                  />
+                </div>
                 <FleetStatus title="Target Latihan" sunkShipIds={enemySunkIds} compact />
               </div>
             </div>
@@ -2080,6 +2229,45 @@ export default function SubmarineApp() {
       </div>
 
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+    </div>
+  );
+}
+
+function MobileBoardSwitcher({
+  active,
+  enemyLabel,
+  mineLabel,
+  onChange,
+}: {
+  active: "enemy" | "mine";
+  enemyLabel: string;
+  mineLabel: string;
+  onChange: (next: "enemy" | "mine") => void;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-2 lg:hidden">
+      <button
+        type="button"
+        onClick={() => onChange("enemy")}
+        className={`rounded-xl border py-2 text-xs font-bold transition ${
+          active === "enemy"
+            ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-200"
+            : "border-slate-700 bg-slate-900/60 text-slate-400"
+        }`}
+      >
+        {enemyLabel}
+      </button>
+      <button
+        type="button"
+        onClick={() => onChange("mine")}
+        className={`rounded-xl border py-2 text-xs font-bold transition ${
+          active === "mine"
+            ? "border-sky-400/60 bg-sky-500/15 text-sky-200"
+            : "border-slate-700 bg-slate-900/60 text-slate-400"
+        }`}
+      >
+        {mineLabel}
+      </button>
     </div>
   );
 }
