@@ -1346,34 +1346,44 @@ export default function SubmarineApp() {
                     </div>
                   </div>
 
-                  <div className="mb-5 grid gap-3 sm:grid-cols-2">
+                  <div className="mb-4 grid items-stretch gap-2.5 sm:grid-cols-[1fr_auto_1fr] sm:gap-3">
                     {[roomState.players[0], roomState.players[1]].map((p, idx) => (
-                      <div
-                        key={idx}
-                        className={`rounded-xl border p-4 ${
-                          p
-                            ? "border-emerald-400/35 bg-emerald-500/5"
-                            : "border-dashed border-slate-700 bg-slate-950/40"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono-tech text-[10px] text-slate-400 uppercase">
-                            Pemain {idx + 1} {p?.id === roomState.hostId ? "• HOST" : ""}
-                          </span>
-                          {p && (
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                p.ready
-                                  ? "bg-emerald-500/20 text-emerald-300"
-                                  : "bg-slate-800 text-slate-400"
-                              }`}
-                            >
-                              {p.ready ? "SIAP" : "MENUNGGU"}
+                      <div key={idx} className="contents">
+                        {idx === 1 && (
+                          <div className="flex items-center justify-center">
+                            <span className="font-mono-tech rounded-full border border-cyan-400/35 bg-cyan-500/10 px-2.5 py-1 text-[10px] font-bold tracking-widest text-cyan-200">
+                              VS
                             </span>
-                          )}
-                        </div>
-                        <div className="mt-2 text-base font-bold text-white">
-                          {p ? p.name : "Menunggu pemain bergabung..."}
+                          </div>
+                        )}
+                        <div
+                          className={`flex flex-col justify-between rounded-xl border p-3.5 sm:p-4 ${
+                            p
+                              ? "border-emerald-400/35 bg-emerald-500/5"
+                              : "border-dashed border-slate-700 bg-slate-950/40"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono-tech text-[10px] text-slate-400 uppercase">
+                              Pemain {idx + 1} {p?.id === roomState.hostId ? "• HOST" : ""}
+                            </span>
+                            {p ? (
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  p.ready
+                                    ? "bg-emerald-500/20 text-emerald-300"
+                                    : "bg-slate-800 text-slate-400"
+                                }`}
+                              >
+                                {p.ready ? "SIAP" : "MENUNGGU"}
+                              </span>
+                            ) : (
+                              <span className="h-2 w-2 animate-ping rounded-full bg-amber-400/80" />
+                            )}
+                          </div>
+                          <div className="mt-2 truncate text-base font-bold text-white">
+                            {p ? p.name : "Menunggu lawan..."}
+                          </div>
                         </div>
                       </div>
                     ))}
