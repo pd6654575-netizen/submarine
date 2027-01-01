@@ -1162,6 +1162,16 @@ export default function SubmarineApp() {
     return [];
   }, [mode, practice, uavAim]);
 
+  // Unread chat count for mobile chat button (must run before any early return!)
+  const totalChatMessages = roomState?.chat.length ?? 0;
+  const unreadChatCount = mobileChatOpen ? 0 : Math.max(0, totalChatMessages - seenChatCount);
+
+  useEffect(() => {
+    if (mobileChatOpen) {
+      setSeenChatCount(totalChatMessages);
+    }
+  }, [mobileChatOpen, totalChatMessages]);
+
   if (mode === "menu") {
     return (
       <>
@@ -1191,16 +1201,6 @@ export default function SubmarineApp() {
       : mode === "local"
       ? "LOKAL 2P"
       : "MODE LATIHAN";
-
-  // Unread chat count for mobile chat button
-  const totalChatMessages = roomState?.chat.length ?? 0;
-  const unreadChatCount = mobileChatOpen ? 0 : Math.max(0, totalChatMessages - seenChatCount);
-
-  useEffect(() => {
-    if (mobileChatOpen) {
-      setSeenChatCount(totalChatMessages);
-    }
-  }, [mobileChatOpen, totalChatMessages]);
 
   return (
     <div className="ocean-backdrop radar-grid-bg min-h-[100dvh] px-2 py-2 sm:px-4 sm:py-3 lg:min-h-screen lg:px-6 lg:py-6">
