@@ -1,0 +1,437 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  COL_LABELS,
+  GRID_SIZE,
+  ROW_LABELS,
+  canPlaceShip,
+  coordKey,
+  inBounds,
+} from "@/lib/engine";
+import type {
+  Coord,
+  Orientation,
+  PlacedShip,
+  ShipId,
+  ShotRecord,
+  SonarPingRecord,
+} from "@/lib/types";
+import SubmarineHull from "./SubmarineHull";
+
+interface OceanGridProps {
+  title: string;
+  subtitle?: string;
+  ships: PlacedShip[];
+  sunkShipIds?: ShipId[];
+  shots: ShotRecord[];
+  sonarPings?: SonarPingRecord[];
+  interactive?: boolean;
+  mode?: "view" | "place" | "fire" | "sonar";
+  /** Ship being placed during placement phase */
+  placingShip?: { id: ShipId; size: number; orientation: Orientation } | null;
+  noTouch?: boolean;
+  selectedShipId?: ShipId | null;
+  highlightCells?: Coord[];
+  shake?: boolean;
+  onCellClick?: (row: number, col: number) => void;
+  onShipClick?: (ship: PlacedShip) => void;
+  onContextRotate?: () => void;
+  accent?: "emerald" | "sky" | "amber";
+  badgeText?: string;
+}
+
+export default function OceanGrid({
+  title,
+  subtitle,
+  ships,
+  sunkShipIds = [],
+  shots,
+  sonarPings = [],
+  interactive = false,
+  mode = "view",
+  placingShip = null,
+  noTouch = false,
+  selectedShipId = null,
+  highlightCells = [],
+  shake = false,
+  onCellClick,
+  onShipClick,
+  onContextRotate,
+  accent = "emerald",
+  badgeText,
+}: OceanGridProps) {
+  const [hover, setHover] = useState<Coord | null>(null);
+
+  const shotMap = useMemo(() => {
+    const map = new Map<string, ShotRecord>();
+    for (const s of shots) {
+      map.set(coordKey(s.row, s.col), s);
+    }
+    return map;
+  }, [shots]);
+
+  const highlightSet = useMemo(() => {
+    return new Set(highlightCells.map((c) => coordKey(c.row, c.col)));
+  }, [highlightCells]);
+
+  const lastShot = shots.length > 0 ? shots[shots.length - 1] : null;
+
+  const previewShip = useMemo<{ ship: PlacedShip; valid: boolean } | null>(() => {
+    if (mode !== "place" || !placingShip || !hover) return null;
+    const candidate: PlacedShip = {
+      id: placingShip.id,
+      row: hover.row,
+      col: hover.col,
+      size: placingShip.size,
+      orientation: placingShip.orientation,
+    };
+    const valid = canPlaceShip(candidate, ships, noTouch);
+    return { ship: candidate, valid };
+  }, [mode, placingShip, hover, ships, noTouch]);
+
+  const sonarCoverage = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const ping of sonarPings) {
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const r = ping.row + dr;
+          const c = ping.col + dc;
+          if (inBounds(r, c)) {
+            map.set(coordKey(r, c), ping.contacts);
+          }
+        }
+      }
+    }
+    return map;
+  }, [sonarPings]);
+
+  const borderGlow =
+    accent === "sky"
+      ? "border-sky-400/25 shadow-[0_0_40px_rgba(56,189,248,0.08)]"
+      : accent === "amber"
+      ? "border-amber-400/35 shadow-[0_0_40px_rgba(245,158,11,0.12)]"
+      : "border-emerald-400/25 shadow-[0_0_40px_rgba(34,243,196,0.08)]";
+
+  const titleColor =
+    accent === "sky"
+      ? "text-sky-300"
+      : accent === "amber"
+      ? "text-amber-300"
+      : "text-emerald-300";
+
+  const sunkSet = useMemo(() => new Set(sunkShipIds), [sunkShipIds]);
+
+  return (
+    <div
+      className={`glass-panel rounded-2xl p-3 sm:p-4 ${borderGlow} ${
+        shake ? "animate-board-shake" : ""
+      }`}
+      onContextMenu={(e) => {
+        if (mode === "place" && onContextRotate) {
+          e.preventDefault();
+          onContextRotate();
+        }
+      }}
+      onMouseLeave={() => setHover(null)}
+    >
+      {/* Header */}
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                accent === "sky"
+                  ? "bg-sky-400 shadow-[0_0_8px_#38bdf8]"
+                  : accent === "amber"
+                  ? "bg-amber-400 shadow-[0_0_8px_#f59e0b]"
+                  : "bg-emerald-400 shadow-[0_0_8px_#22f3c4]"
+              }`}
+            />
+            <h3 className={`truncate text-sm font-semibold tracking-wide uppercase ${titleColor}`}>
+              {title}
+            </h3>
+          </div>
+          {subtitle && (
+            <p className="mt-0.5 truncate text-[11px] text-slate-400">{subtitle}</p>
+          )}
+        </div>
+        {badgeText && (
+          <span className="font-mono-tech shrink-0 rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 py-0.5 text-[11px] text-slate-200">
+            {badgeText}
+          </span>
+        )}
+      </div>
+
+      {/* Board wrapper */}
+      <div className="relative mx-auto w-full max-w-[440px] select-none">
+        <div className="grid grid-cols-[20px_1fr] gap-1 sm:grid-cols-[24px_1fr]">
+          {/* Empty top-left corner */}
+          <div className="font-mono-tech flex items-center justify-center text-[10px] text-slate-500">
+            {hover ? `${COL_LABELS[hover.col]}${hover.row + 1}` : ""}
+          </div>
+
+          {/* Column labels A-J */}
+          <div className="grid grid-cols-10">
+            {COL_LABELS.map((colLabel, ci) => (
+              <div
+                key={colLabel}
+                className={`font-mono-tech flex h-5 items-center justify-center text-[10px] font-semibold transition-colors sm:text-[11px] ${
+                  hover?.col === ci ? "text-emerald-300" : "text-slate-400/85"
+                }`}
+              >
+                {colLabel}
+              </div>
+            ))}
+          </div>
+
+          {/* Row labels 1-10 */}
+          <div className="grid grid-rows-10">
+            {ROW_LABELS.map((rowLabel, ri) => (
+              <div
+                key={rowLabel}
+                className={`font-mono-tech flex items-center justify-center text-[10px] font-semibold transition-colors sm:text-[11px] ${
+                  hover?.row === ri ? "text-emerald-300" : "text-slate-400/85"
+                }`}
+              >
+                {rowLabel}
+              </div>
+            ))}
+          </div>
+
+          {/* 10x10 Grid */}
+          <div className="relative aspect-square w-full overflow-hidden rounded-lg border border-cyan-400/25 bg-[#03101a] shadow-inner">
+            {/* Subtle radar crosshair ring decor */}
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-25">
+              <div className="h-[72%] w-[72%] rounded-full border border-emerald-400/25" />
+              <div className="absolute h-[42%] w-[42%] rounded-full border border-emerald-400/25" />
+            </div>
+
+            {/* Interactive cells layer */}
+            <div className="grid h-full w-full grid-cols-10 grid-rows-10">
+              {Array.from({ length: GRID_SIZE * GRID_SIZE }, (_, idx) => {
+                const row = Math.floor(idx / GRID_SIZE);
+                const col = idx % GRID_SIZE;
+                const key = coordKey(row, col);
+                const isHovered = hover?.row === row && hover?.col === col;
+                const isCrosshair =
+                  interactive && hover !== null && (hover.row === row || hover.col === col);
+                const isSonarHover =
+                  mode === "sonar" &&
+                  interactive &&
+                  hover !== null &&
+                  Math.abs(hover.row - row) <= 1 &&
+                  Math.abs(hover.col - col) <= 1;
+                const sonarVal = sonarCoverage.get(key);
+                const isHighlighted = highlightSet.has(key);
+                const shot = shotMap.get(key);
+
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-label={`${title} ${COL_LABELS[col]}${row + 1}`}
+                    onMouseEnter={() => setHover({ row, col })}
+                    onClick={() => {
+                      if (!interactive) return;
+                      if (mode === "place" && !placingShip && onShipClick) {
+                        const hitShip = ships.find((s) => {
+                          if (s.orientation === "H") {
+                            return s.row === row && col >= s.col && col < s.col + s.size;
+                          }
+                          return s.col === col && row >= s.row && row < s.row + s.size;
+                        });
+                        if (hitShip) {
+                          onShipClick(hitShip);
+                          return;
+                        }
+                      }
+                      onCellClick?.(row, col);
+                    }}
+                    className={`cell-water relative border-[0.5px] border-cyan-400/15 transition-colors focus:outline-none ${
+                      interactive && (mode === "fire" || mode === "sonar" || mode === "place")
+                        ? mode === "sonar"
+                          ? "cursor-crosshair"
+                          : shot && mode === "fire"
+                          ? "cursor-default"
+                          : "cursor-crosshair"
+                        : "cursor-default"
+                    } ${isCrosshair ? "!bg-cyan-400/[0.06]" : ""} ${
+                      isSonarHover
+                        ? "!bg-amber-400/20 ring-1 ring-inset ring-amber-300/60"
+                        : ""
+                    } ${
+                      sonarVal !== undefined && !shot
+                        ? sonarVal > 0
+                          ? "!bg-amber-400/12"
+                          : "!bg-slate-600/15"
+                        : ""
+                    } ${isHighlighted ? "animate-tutor-glow z-10" : ""}`}
+                  >
+                    {/* Hover reticle */}
+                    {interactive && isHovered && mode === "fire" && !shot && (
+                      <span className="pointer-events-none absolute inset-0.5 rounded-sm border border-emerald-300/80 shadow-[inset_0_0_8px_rgba(34,243,196,0.35)]" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Submarine hulls layer */}
+            <div className="pointer-events-none absolute inset-0">
+              {ships.map((ship) => {
+                const isVertical = ship.orientation === "V";
+                const leftPct = (ship.col / GRID_SIZE) * 100;
+                const topPct = (ship.row / GRID_SIZE) * 100;
+                const widthPct = ((isVertical ? 1 : ship.size) / GRID_SIZE) * 100;
+                const heightPct = ((isVertical ? ship.size : 1) / GRID_SIZE) * 100;
+
+                return (
+                  <div
+                    key={ship.id}
+                    className="absolute transition-all duration-200"
+                    style={{
+                      left: `${leftPct}%`,
+                      top: `${topPct}%`,
+                      width: `${widthPct}%`,
+                      height: `${heightPct}%`,
+                    }}
+                  >
+                    <SubmarineHull
+                      ship={ship}
+                      sunk={sunkSet.has(ship.id)}
+                      selected={selectedShipId === ship.id}
+                    />
+                  </div>
+                );
+              })}
+
+              {/* Placement ghost preview */}
+              {previewShip && (() => {
+                const s = previewShip.ship;
+                const isVertical = s.orientation === "V";
+                const leftPct = (s.col / GRID_SIZE) * 100;
+                const topPct = (s.row / GRID_SIZE) * 100;
+                const widthPct = ((isVertical ? 1 : s.size) / GRID_SIZE) * 100;
+                const heightPct = ((isVertical ? s.size : 1) / GRID_SIZE) * 100;
+
+                return (
+                  <div
+                    className="absolute z-20"
+                    style={{
+                      left: `${leftPct}%`,
+                      top: `${topPct}%`,
+                      width: `${widthPct}%`,
+                      height: `${heightPct}%`,
+                    }}
+                  >
+                    <SubmarineHull
+                      ship={s}
+                      preview={previewShip.valid ? "valid" : "invalid"}
+                    />
+                  </div>
+                );
+              })()}
+            </div>
+
+            {/* Sonar ping labels (center of each 3x3 scan) */}
+            <div className="pointer-events-none absolute inset-0 z-10">
+              {sonarPings.map((ping, i) => {
+                const left = ((ping.col - 1) / GRID_SIZE) * 100;
+                const top = ((ping.row - 1) / GRID_SIZE) * 100;
+                return (
+                  <div
+                    key={`sonar-${i}-${ping.row}-${ping.col}`}
+                    className={`absolute rounded-md border ${
+                      ping.contacts > 0
+                        ? "border-amber-400/70 bg-amber-400/10 shadow-[0_0_20px_rgba(245,158,11,0.28)]"
+                        : "border-slate-400/35 bg-slate-400/5"
+                    }`}
+                    style={{
+                      left: `${Math.max(0, left)}%`,
+                      top: `${Math.max(0, top)}%`,
+                      width: `${
+                        ((Math.min(GRID_SIZE - 1, ping.col + 1) - Math.max(0, ping.col - 1) + 1) /
+                          GRID_SIZE) *
+                        100
+                      }%`,
+                      height: `${
+                        ((Math.min(GRID_SIZE - 1, ping.row + 1) - Math.max(0, ping.row - 1) + 1) /
+                          GRID_SIZE) *
+                        100
+                      }%`,
+                    }}
+                  >
+                    <span
+                      className={`font-mono-tech absolute right-1 top-0.5 rounded px-1 text-[9px] font-bold sm:text-[10px] ${
+                        ping.contacts > 0
+                          ? "bg-amber-400/90 text-slate-950"
+                          : "bg-slate-800/90 text-slate-300"
+                      }`}
+                    >
+                      {ping.contacts}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Shot markers layer */}
+            <div className="pointer-events-none absolute inset-0 z-20">
+              {shots.map((shot) => {
+                const leftPct = (shot.col / GRID_SIZE) * 100;
+                const topPct = (shot.row / GRID_SIZE) * 100;
+                const isLast =
+                  lastShot &&
+                  lastShot.row === shot.row &&
+                  lastShot.col === shot.col &&
+                  lastShot.turn === shot.turn;
+
+                return (
+                  <div
+                    key={`shot-${shot.row}-${shot.col}`}
+                    className="absolute flex items-center justify-center"
+                    style={{
+                      left: `${leftPct}%`,
+                      top: `${topPct}%`,
+                      width: `${100 / GRID_SIZE}%`,
+                      height: `${100 / GRID_SIZE}%`,
+                    }}
+                  >
+                    {shot.result === "miss" ? (
+                      <div className="relative flex h-full w-full items-center justify-center">
+                        {isLast && (
+                          <span className="animate-water-splash absolute h-5 w-5 rounded-full border-2 border-sky-300/80" />
+                        )}
+                        <span className="h-2.5 w-2.5 rounded-full border border-sky-200/70 bg-sky-300/40 shadow-[0_0_6px_rgba(125,211,252,0.5)] sm:h-3 sm:w-3" />
+                      </div>
+                    ) : (
+                      <div className="animate-hit-burst relative flex h-full w-full items-center justify-center">
+                        <span
+                          className={`absolute inset-1 rounded-full blur-[3px] ${
+                            shot.result === "sunk"
+                              ? "bg-rose-500/55"
+                              : "bg-orange-500/45"
+                          }`}
+                        />
+                        <span
+                          className={`relative flex h-5 w-5 items-center justify-center rounded-full border-2 sm:h-6 sm:w-6 ${
+                            shot.result === "sunk"
+                              ? "border-rose-300 bg-rose-600/90 shadow-[0_0_12px_rgba(251,78,88,0.85)]"
+                              : "border-amber-200 bg-orange-500/90 shadow-[0_0_10px_rgba(249,115,22,0.8)]"
+                          } ${isLast ? "ring-2 ring-white/80" : ""}`}
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
