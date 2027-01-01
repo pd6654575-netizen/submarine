@@ -40,6 +40,8 @@ interface OceanGridProps {
   onContextRotate?: () => void;
   accent?: "emerald" | "sky" | "amber";
   badgeText?: string;
+  /** Compact max board size on short mobile screens so whole game fits in 100dvh */
+  maxBoardClass?: string;
 }
 
 export default function OceanGrid({
@@ -61,6 +63,7 @@ export default function OceanGrid({
   onContextRotate,
   accent = "emerald",
   badgeText,
+  maxBoardClass = "max-w-[min(100%,440px,calc(100dvh-235px))] lg:max-w-[440px]",
 }: OceanGridProps) {
   const [hover, setHover] = useState<Coord | null>(null);
 
@@ -126,7 +129,7 @@ export default function OceanGrid({
 
   return (
     <div
-      className={`glass-panel rounded-2xl p-3 sm:p-4 ${borderGlow} ${
+      className={`glass-panel rounded-2xl p-2 sm:p-3.5 lg:p-4 ${borderGlow} ${
         shake ? "animate-board-shake" : ""
       }`}
       onContextMenu={(e) => {
@@ -138,11 +141,11 @@ export default function OceanGrid({
       onMouseLeave={() => setHover(null)}
     >
       {/* Header */}
-      <div className="mb-2.5 flex items-center justify-between gap-2">
+      <div className="mb-1.5 flex items-center justify-between gap-2 sm:mb-2.5">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <span
-              className={`h-2 w-2 rounded-full ${
+              className={`h-2 w-2 shrink-0 rounded-full ${
                 accent === "sky"
                   ? "bg-sky-400 shadow-[0_0_8px_#38bdf8]"
                   : accent === "amber"
@@ -150,24 +153,26 @@ export default function OceanGrid({
                   : "bg-emerald-400 shadow-[0_0_8px_#22f3c4]"
               }`}
             />
-            <h3 className={`truncate text-sm font-semibold tracking-wide uppercase ${titleColor}`}>
+            <h3 className={`truncate text-xs font-semibold tracking-wide uppercase sm:text-sm ${titleColor}`}>
               {title}
             </h3>
           </div>
           {subtitle && (
-            <p className="mt-0.5 truncate text-[11px] text-slate-400">{subtitle}</p>
+            <p className="mt-0.5 hidden truncate text-[11px] text-slate-400 sm:block">
+              {subtitle}
+            </p>
           )}
         </div>
         {badgeText && (
-          <span className="font-mono-tech shrink-0 rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 py-0.5 text-[11px] text-slate-200">
+          <span className="font-mono-tech shrink-0 rounded-full border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 text-[10px] text-slate-200 sm:px-2.5 sm:text-[11px]">
             {badgeText}
           </span>
         )}
       </div>
 
       {/* Board wrapper */}
-      <div className="relative mx-auto w-full max-w-[440px] select-none">
-        <div className="grid grid-cols-[20px_1fr] gap-1 sm:grid-cols-[24px_1fr]">
+      <div className={`relative mx-auto w-full select-none ${maxBoardClass}`}>
+        <div className="grid grid-cols-[18px_1fr] gap-0.5 sm:grid-cols-[22px_1fr] sm:gap-1 lg:grid-cols-[24px_1fr]">
           {/* Empty top-left corner */}
           <div className="font-mono-tech flex items-center justify-center text-[10px] text-slate-500">
             {hover ? `${COL_LABELS[hover.col]}${hover.row + 1}` : ""}

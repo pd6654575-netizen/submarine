@@ -11,6 +11,7 @@ import {
   Flag,
   GraduationCap,
   HelpCircle,
+  MessageSquare,
   Plane,
   Radar,
   RotateCcw,
@@ -21,6 +22,7 @@ import {
   VolumeX,
   Wifi,
   WifiOff,
+  X,
 } from "lucide-react";
 import { chooseBotShot } from "@/lib/ai";
 import {
@@ -142,6 +144,8 @@ export default function SubmarineApp() {
 
   // Mobile battle board tab (shared across ALL modes)
   const [mobileBoard, setMobileBoard] = useState<"enemy" | "mine">("enemy");
+  const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [seenChatCount, setSeenChatCount] = useState(0);
 
   // Placement workbench state
   const [draftFleet, setDraftFleet] = useState<PlacedShip[]>([]);
@@ -567,6 +571,8 @@ export default function SubmarineApp() {
     setPractice(null);
     setErrorMsg(null);
     setUavAim(false);
+    setMobileChatOpen(false);
+    setSeenChatCount(0);
     setMode("menu");
     sfx.click();
   }, [commitBotGame, mode, onlineSession, sendRoomAction]);
@@ -1186,41 +1192,70 @@ export default function SubmarineApp() {
       ? "LOKAL 2P"
       : "MODE LATIHAN";
 
+  // Unread chat count for mobile chat button
+  const totalChatMessages = roomState?.chat.length ?? 0;
+  const unreadChatCount = mobileChatOpen ? 0 : Math.max(0, totalChatMessages - seenChatCount);
+
+  useEffect(() => {
+    if (mobileChatOpen) {
+      setSeenChatCount(totalChatMessages);
+    }
+  }, [mobileChatOpen, totalChatMessages]);
+
   return (
-    <div className="ocean-backdrop radar-grid-bg min-h-screen px-3 py-4 sm:px-6 sm:py-6">
+    <div className="ocean-backdrop radar-grid-bg min-h-[100dvh] px-2 py-2 sm:px-4 sm:py-3 lg:min-h-screen lg:px-6 lg:py-6">
       <div className="mx-auto max-w-7xl">
         {/* Top HUD Bar */}
-        <header className="glass-panel mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 sm:px-5">
-          <div className="flex items-center gap-3">
+        <header className="glass-panel mb-2 flex items-center justify-between gap-2 rounded-2xl px-2.5 py-1.5 sm:px-4 sm:py-2 lg:mb-4 lg:px-5 lg:py-2.5">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => void leaveToMenu()}
-              className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/70 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-400/50 hover:text-white"
+              aria-label="Kembali ke menu"
+              className="flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/70 px-2 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-400/50 hover:text-white"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Menu</span>
             </button>
 
-            <div className="flex items-center gap-2">
-              <Radar className="h-5 w-5 text-emerald-300" />
-              <span className="font-bold tracking-tight text-white">SUBMARINE</span>
-              <span className="font-mono-tech rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+            <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+              <Radar className="h-4 w-4 shrink-0 text-emerald-300 sm:h-5 sm:w-5" />
+              <span className="hidden text-sm font-bold tracking-tight text-white sm:inline sm:text-base">
+                SUBMARINE
+              </span>
+              <span className="font-mono-tech truncate rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 sm:px-2.5">
                 {headerBadge}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {mode === "classic" && roomState && roomState.phase !== "lobby" && (
+              <button
+                type="button"
+                onClick={() => setMobileChatOpen(true)}
+                aria-label="Buka chat radio"
+                className="relative flex h-8 items-center gap-1 rounded-xl border border-cyan-400/35 bg-cyan-500/10 px-2 text-xs font-medium text-cyan-200 lg:hidden"
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                {unreadChatCount > 0 && (
+                  <span className="font-mono-tech flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
+                    {unreadChatCount > 9 ? "9+" : unreadChatCount}
+                  </span>
+                )}
+              </button>
+            )}
+
             {mode === "classic" && (
               <span
-                className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-medium ${
+                className={`flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-medium sm:px-2.5 ${
                   sseConnected
                     ? "border-emerald-400/35 bg-emerald-500/10 text-emerald-300"
                     : "border-amber-400/35 bg-amber-500/10 text-amber-300"
                 }`}
               >
                 {sseConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-                {sseConnected ? "Live" : "Sync"}
+                <span className="hidden sm:inline">{sseConnected ? "Live" : "Sync"}</span>
               </span>
             )}
 
@@ -1390,7 +1425,7 @@ export default function SubmarineApp() {
 
           if (roomState.phase === "placement") {
             return (
-              <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
+              <div className="grid gap-2 lg:grid-cols-[1.1fr_0.9fr] lg:gap-5">
                 <OceanGrid
                   title="Papan Armada Kamu"
                   subtitle="Susun 5 kapal selammu — klik kapal di papan untuk memindahkannya"
@@ -1413,9 +1448,10 @@ export default function SubmarineApp() {
                   onShipClick={handlePickUpShip}
                   onContextRotate={handleRotate}
                   badgeText={me.placementDone ? "TERKUNCI" : "SUSUN"}
+                  maxBoardClass="max-w-[min(100%,440px,calc(100dvh-295px))] lg:max-w-[440px]"
                 />
 
-                <div className="space-y-4">
+                <div className="space-y-2 lg:space-y-4">
                   <PlacementDock
                     fleet={me.placementDone ? roomState.myFleet : draftFleet}
                     selectedShipId={selectedShipId}
@@ -1434,18 +1470,20 @@ export default function SubmarineApp() {
                     }}
                   />
 
-                  <div className="glass-panel rounded-xl px-4 py-3 text-xs text-slate-300">
-                    Status Lawan ({opp?.name ?? "Lawan"}):{" "}
+                  <div className="glass-panel rounded-xl px-3 py-2 text-[11px] text-slate-300 lg:px-4 lg:py-3 lg:text-xs">
+                    Lawan ({opp?.name ?? "Lawan"}):{" "}
                     <span className={opp?.placementDone ? "font-bold text-emerald-300" : "text-amber-300"}>
-                      {opp?.placementDone ? "Sudah mengunci formasi!" : "Sedang menyusun kapal selam..."}
+                      {opp?.placementDone ? "Sudah mengunci formasi!" : "Sedang menyusun..."}
                     </span>
                   </div>
 
-                  <RoomChat
-                    messages={roomState.chat}
-                    youId={roomState.youId}
-                    onSend={(text) => void sendRoomAction({ action: "chat", text })}
-                  />
+                  <div className="hidden lg:block">
+                    <RoomChat
+                      messages={roomState.chat}
+                      youId={roomState.youId}
+                      onSend={(text) => void sendRoomAction({ action: "chat", text })}
+                    />
+                  </div>
                 </div>
               </div>
             );
@@ -1453,9 +1491,9 @@ export default function SubmarineApp() {
 
           const isWinner = roomState.winnerId === me.id;
           return (
-            <div className="space-y-4">
+            <div className="space-y-2 lg:space-y-4">
               <div
-                className={`glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 ${
+                className={`glass-panel flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3 py-2 lg:gap-3 lg:px-4 lg:py-3 ${
                   roomState.phase === "finished"
                     ? isWinner
                       ? "border-emerald-400/50 bg-emerald-500/10"
@@ -1465,34 +1503,34 @@ export default function SubmarineApp() {
                     : "border-slate-700"
                 }`}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 items-center gap-2 lg:gap-3">
                   {roomState.phase === "finished" ? (
-                    <Trophy className={`h-5 w-5 ${isWinner ? "text-amber-300" : "text-rose-300"}`} />
+                    <Trophy className={`h-4 w-4 shrink-0 lg:h-5 lg:w-5 ${isWinner ? "text-amber-300" : "text-rose-300"}`} />
                   ) : (
-                    <Crosshair className={`h-5 w-5 ${isMyTurn ? "text-emerald-300" : "text-slate-400"}`} />
+                    <Crosshair className={`h-4 w-4 shrink-0 lg:h-5 lg:w-5 ${isMyTurn ? "text-emerald-300" : "text-slate-400"}`} />
                   )}
-                  <div>
-                    <div className="text-sm font-bold text-white">
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-bold text-white lg:text-sm">
                       {roomState.phase === "finished"
                         ? isWinner
                           ? "KEMENANGAN ARMADA!"
                           : "ARMADA GUGUR — KALAH"
                         : isMyTurn
                         ? uavAim
-                          ? "Mode UAV Aktif — Pilih pusat 3×3 di radar lawan (Esc batal)"
-                          : `Giliran Kamu (${me.name}) — Tembak radar lawan!`
-                        : `Menunggu ${opp?.name ?? "Lawan"} menembak...`}
+                          ? "UAV Aktif — Pilih area 3×3"
+                          : `Giliran Kamu (${me.name})`
+                        : `Giliran ${opp?.name ?? "Lawan"}...`}
                     </div>
-                    <div className="font-mono-tech text-[11px] text-slate-400">
-                      Giliran #{roomState.turnNumber} • Tembakanmu: {me.shotsFired} ({me.hits} kena) • Tenggelam: {me.sunkCount}/5
+                    <div className="font-mono-tech truncate text-[10px] text-slate-400 lg:text-[11px]">
+                      #{roomState.turnNumber} • {me.hits}/{me.shotsFired} kena • {me.sunkCount}/5 tenggelam
                     </div>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 lg:gap-2">
                   {timeLeft !== null && roomState.phase === "battle" && (
                     <span
-                      className={`font-mono-tech rounded-lg border px-2.5 py-1 text-xs font-bold ${
+                      className={`font-mono-tech rounded-lg border px-2 py-1 text-[11px] font-bold lg:px-2.5 lg:text-xs ${
                         timeLeft <= 10
                           ? "border-rose-400/60 bg-rose-500/20 text-rose-200"
                           : "border-cyan-400/40 bg-cyan-500/10 text-cyan-200"
@@ -1512,14 +1550,14 @@ export default function SubmarineApp() {
                           sfx.click();
                           setUavAim((v) => !v);
                         }}
-                        className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition disabled:opacity-40 ${
+                        className={`flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-40 lg:gap-1.5 lg:px-3 lg:py-1.5 lg:text-xs ${
                           uavAim
                             ? "border-amber-300 bg-amber-400 text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.5)]"
                             : "border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
                         }`}
                       >
                         <Plane className="h-3.5 w-3.5" />
-                        UAV 3×3 ({me.uavCharges})
+                        UAV ({me.uavCharges})
                       </button>
                     )}
 
@@ -1527,10 +1565,11 @@ export default function SubmarineApp() {
                     <button
                       type="button"
                       onClick={() => void sendRoomAction({ action: "forfeit" })}
-                      className="flex items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-200 hover:bg-rose-500/20"
+                      aria-label="Menyerah"
+                      className="flex items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-200 hover:bg-rose-500/20 lg:px-2.5 lg:py-1.5 lg:text-xs"
                     >
                       <Flag className="h-3.5 w-3.5" />
-                      Menyerah
+                      <span className="hidden sm:inline">Menyerah</span>
                     </button>
                   )}
 
@@ -1539,7 +1578,7 @@ export default function SubmarineApp() {
                       type="button"
                       disabled={myRematchAsked}
                       onClick={() => void sendRoomAction({ action: "rematch" })}
-                      className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold transition lg:px-4 lg:py-2 lg:text-xs ${
                         myRematchAsked
                           ? "cursor-default border border-amber-400/40 bg-amber-500/15 text-amber-200"
                           : oppRematchAsked
@@ -1549,16 +1588,16 @@ export default function SubmarineApp() {
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       {myRematchAsked
-                        ? "Menunggu Lawan..."
+                        ? "Menunggu..."
                         : oppRematchAsked
-                        ? `Setujui Tanding Ulang (${opp.name})`
+                        ? `Setujui (${opp.name})`
                         : "Tanding Ulang"}
                     </button>
                   )}
 
                   {roomState.phase === "finished" && !opp && (
-                    <span className="rounded-xl border border-slate-700 bg-slate-900/80 px-3 py-1.5 text-xs text-slate-400">
-                      Lawan meninggalkan room
+                    <span className="rounded-xl border border-slate-700 bg-slate-900/80 px-2.5 py-1 text-[11px] text-slate-400 lg:px-3 lg:py-1.5 lg:text-xs">
+                      Lawan keluar
                     </span>
                   )}
                 </div>
@@ -1571,7 +1610,7 @@ export default function SubmarineApp() {
                 onChange={setMobileBoard}
               />
 
-              <div className="grid gap-4 lg:grid-cols-[1fr_1fr_280px]">
+              <div className="grid gap-2 lg:grid-cols-[1fr_1fr_280px] lg:gap-4">
                 <div className={mobileBoard === "enemy" ? "block" : "hidden lg:block"}>
                   <OceanGrid
                     title={`Radar ${opp?.name ?? "Lawan"}`}
@@ -1591,6 +1630,7 @@ export default function SubmarineApp() {
                     accent={uavAim ? "amber" : "emerald"}
                     shake={shakeEnemy}
                     badgeText={`${roomState.enemySunkShipIds.length}/5 Tenggelam`}
+                    maxBoardClass="max-w-[min(100%,440px,calc(100dvh-250px))] lg:max-w-[440px]"
                     onCellClick={(r, c) => {
                       if (uavAim) {
                         if (me.uavCharges <= 0) {
@@ -1616,17 +1656,34 @@ export default function SubmarineApp() {
                     accent="sky"
                     shake={shakeMine}
                     badgeText={`${5 - mySunkIds.length}/5 Tersisa`}
+                    maxBoardClass="max-w-[min(100%,440px,calc(100dvh-250px))] lg:max-w-[440px]"
                   />
                 </div>
 
-                <div className="space-y-3">
-                  <FleetStatus title="Target Lawan" sunkShipIds={roomState.enemySunkShipIds} compact />
-                  <FleetStatus title="Armada Kamu" sunkShipIds={mySunkIds} compact />
-                  <RoomChat
-                    messages={roomState.chat}
-                    youId={roomState.youId}
-                    onSend={(text) => void sendRoomAction({ action: "chat", text })}
-                  />
+                <div className="space-y-2 lg:space-y-3">
+                  <div className={mobileBoard === "enemy" ? "block" : "hidden lg:block"}>
+                    <FleetStatus
+                      title="Target Lawan"
+                      sunkShipIds={roomState.enemySunkShipIds}
+                      compact
+                      mobileStrip
+                    />
+                  </div>
+                  <div className={mobileBoard === "mine" ? "block" : "hidden lg:block"}>
+                    <FleetStatus
+                      title="Armada Kamu"
+                      sunkShipIds={mySunkIds}
+                      compact
+                      mobileStrip
+                    />
+                  </div>
+                  <div className="hidden lg:block">
+                    <RoomChat
+                      messages={roomState.chat}
+                      youId={roomState.youId}
+                      onSend={(text) => void sendRoomAction({ action: "chat", text })}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -1654,7 +1711,7 @@ export default function SubmarineApp() {
 
           if (botGame.phase === "placement") {
             return (
-              <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
+              <div className="grid gap-2 lg:grid-cols-[1.1fr_0.9fr] lg:gap-5">
                 <OceanGrid
                   title={`Armada ${botGame.playerName}`}
                   subtitle="Atur 5 kapal selammu — klik kapal di papan untuk memindahkannya"
@@ -1673,6 +1730,7 @@ export default function SubmarineApp() {
                   onShipClick={handlePickUpShip}
                   onContextRotate={handleRotate}
                   badgeText="SUSUN"
+                  maxBoardClass="max-w-[min(100%,440px,calc(100dvh-265px))] lg:max-w-[440px]"
                 />
                 <PlacementDock
                   fleet={draftFleet}
@@ -1699,9 +1757,9 @@ export default function SubmarineApp() {
           }
 
           return (
-            <div className="space-y-4">
+            <div className="space-y-2 lg:space-y-4">
               <div
-                className={`glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 ${
+                className={`glass-panel flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3 py-2 lg:gap-3 lg:px-4 lg:py-3 ${
                   botGame.phase === "finished"
                     ? botGame.winner === "player"
                       ? "border-emerald-400/50 bg-emerald-500/10"
@@ -1711,25 +1769,27 @@ export default function SubmarineApp() {
                     : "border-sky-400/40 bg-sky-500/5"
                 }`}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 items-center gap-2 lg:gap-3">
                   {botGame.phase === "finished" ? (
                     <Trophy
-                      className={`h-5 w-5 ${
+                      className={`h-4 w-4 shrink-0 lg:h-5 lg:w-5 ${
                         botGame.winner === "player" ? "text-amber-300" : "text-rose-300"
                       }`}
                     />
                   ) : (
-                    <Crosshair className="h-5 w-5 text-emerald-300" />
+                    <Crosshair className="h-4 w-4 shrink-0 text-emerald-300 lg:h-5 lg:w-5" />
                   )}
-                  <div>
-                    <div className="text-sm font-bold text-white">{botGame.lastBanner}</div>
-                    <div className="font-mono-tech text-[11px] text-slate-400">
-                      Tembakanmu: {botGame.botIncoming.length} • Bot Tenggelam: {botSunkIds.length}/5 • Armadamu: {5 - mySunkIds.length}/5
+                  <div className="min-w-0">
+                    <div className="line-clamp-2 text-xs font-bold leading-snug text-white lg:text-sm">
+                      {botGame.lastBanner}
+                    </div>
+                    <div className="font-mono-tech truncate text-[10px] text-slate-400 lg:text-[11px]">
+                      Tembak: {botGame.botIncoming.length} • Bot: {botSunkIds.length}/5 • Kamu: {5 - mySunkIds.length}/5
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 lg:gap-2">
                   {botGame.phase === "battle" &&
                     botGame.options.uavEnabled &&
                     botGame.uavCharges > 0 && (
@@ -1740,14 +1800,14 @@ export default function SubmarineApp() {
                           sfx.click();
                           setUavAim((v) => !v);
                         }}
-                        className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition disabled:opacity-40 ${
+                        className={`flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-40 lg:gap-1.5 lg:px-3 lg:py-1.5 lg:text-xs ${
                           uavAim
                             ? "border-amber-300 bg-amber-400 text-slate-950"
                             : "border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
                         }`}
                       >
                         <Plane className="h-3.5 w-3.5" />
-                        UAV 3×3 ({botGame.uavCharges})
+                        UAV ({botGame.uavCharges})
                       </button>
                     )}
 
@@ -1761,7 +1821,7 @@ export default function SubmarineApp() {
                           options: botGame.options,
                         })
                       }
-                      className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 px-4 py-2 text-xs font-bold text-slate-950"
+                      className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 px-3 py-1.5 text-[11px] font-bold text-slate-950 lg:px-4 lg:py-2 lg:text-xs"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       Main Lagi
@@ -1777,7 +1837,7 @@ export default function SubmarineApp() {
                 onChange={setMobileBoard}
               />
 
-              <div className="grid gap-4 lg:grid-cols-[1fr_1fr_260px]">
+              <div className="grid gap-2 lg:grid-cols-[1fr_1fr_260px] lg:gap-4">
                 <div className={mobileBoard === "enemy" ? "block" : "hidden lg:block"}>
                   <OceanGrid
                     title="Radar Bot"
@@ -1797,6 +1857,7 @@ export default function SubmarineApp() {
                     accent={uavAim ? "amber" : "emerald"}
                     shake={shakeEnemy}
                     badgeText={`${botSunkIds.length}/5 Tenggelam`}
+                    maxBoardClass="max-w-[min(100%,440px,calc(100dvh-250px))] lg:max-w-[440px]"
                     onCellClick={handleBotFire}
                   />
                 </div>
@@ -1810,11 +1871,16 @@ export default function SubmarineApp() {
                     accent="sky"
                     shake={shakeMine}
                     badgeText={`${5 - mySunkIds.length}/5 Tersisa`}
+                    maxBoardClass="max-w-[min(100%,440px,calc(100dvh-250px))] lg:max-w-[440px]"
                   />
                 </div>
-                <div className="space-y-3">
-                  <FleetStatus title="Target Bot" sunkShipIds={botSunkIds} compact />
-                  <FleetStatus title="Armada Kamu" sunkShipIds={mySunkIds} compact />
+                <div className="space-y-2 lg:space-y-3">
+                  <div className={mobileBoard === "enemy" ? "block" : "hidden lg:block"}>
+                    <FleetStatus title="Target Bot" sunkShipIds={botSunkIds} compact mobileStrip />
+                  </div>
+                  <div className={mobileBoard === "mine" ? "block" : "hidden lg:block"}>
+                    <FleetStatus title="Armada Kamu" sunkShipIds={mySunkIds} compact mobileStrip />
+                  </div>
                 </div>
               </div>
             </div>
@@ -1876,7 +1942,7 @@ export default function SubmarineApp() {
           if (localGame.phase === "place_p1" || localGame.phase === "place_p2") {
             const placingP1 = localGame.phase === "place_p1";
             return (
-              <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
+              <div className="grid gap-2 lg:grid-cols-[1.1fr_0.9fr] lg:gap-5">
                 <OceanGrid
                   title={`Armada ${placingP1 ? localGame.p1Name : localGame.p2Name}`}
                   subtitle="Sembunyikan 5 kapal selammu — klik kapal di papan untuk memindahkan"
@@ -1896,6 +1962,7 @@ export default function SubmarineApp() {
                   onContextRotate={handleRotate}
                   accent={placingP1 ? "emerald" : "amber"}
                   badgeText={placingP1 ? "PEMAIN 1" : "PEMAIN 2"}
+                  maxBoardClass="max-w-[min(100%,440px,calc(100dvh-265px))] lg:max-w-[440px]"
                 />
                 <PlacementDock
                   fleet={draftFleet}
@@ -1941,27 +2008,27 @@ export default function SubmarineApp() {
           const oppSunkIds = getSunkShipIds(oppFleet, oppIncoming);
 
           return (
-            <div className="space-y-4">
-              <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
-                <div className="flex items-center gap-3">
+            <div className="space-y-2 lg:space-y-4">
+              <div className="glass-panel flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3 py-2 lg:gap-3 lg:px-4 lg:py-3">
+                <div className="flex min-w-0 items-center gap-2 lg:gap-3">
                   {localGame.phase === "finished" ? (
-                    <Trophy className="h-5 w-5 text-amber-300" />
+                    <Trophy className="h-4 w-4 shrink-0 text-amber-300 lg:h-5 lg:w-5" />
                   ) : (
-                    <Users className="h-5 w-5 text-amber-300" />
+                    <Users className="h-4 w-4 shrink-0 text-amber-300 lg:h-5 lg:w-5" />
                   )}
-                  <div>
-                    <div className="text-sm font-bold text-white">
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-bold text-white lg:text-sm">
                       {localGame.phase === "finished"
                         ? `${localGame.winner === 1 ? localGame.p1Name : localGame.p2Name} MENANG!`
-                        : `Giliran ${activeName} — ${uavAim ? "Pilih pusat UAV 3×3" : "Tembak radar " + oppName}`}
+                        : `Giliran ${activeName}${uavAim ? " • UAV 3×3" : ""}`}
                     </div>
-                    <div className="font-mono-tech text-[11px] text-slate-400">
+                    <div className="font-mono-tech truncate text-[10px] text-slate-400 lg:text-[11px]">
                       {localGame.lastBanner}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 lg:gap-2">
                   {localGame.phase === "battle" &&
                     localGame.options.uavEnabled &&
                     myCharges > 0 && (
@@ -1971,14 +2038,14 @@ export default function SubmarineApp() {
                           sfx.click();
                           setUavAim((v) => !v);
                         }}
-                        className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                        className={`flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition lg:gap-1.5 lg:px-3 lg:py-1.5 lg:text-xs ${
                           uavAim
                             ? "border-amber-300 bg-amber-400 text-slate-950"
                             : "border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
                         }`}
                       >
                         <Plane className="h-3.5 w-3.5" />
-                        UAV 3×3 ({myCharges})
+                        UAV ({myCharges})
                       </button>
                     )}
 
@@ -1992,7 +2059,7 @@ export default function SubmarineApp() {
                           options: localGame.options,
                         })
                       }
-                      className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-4 py-2 text-xs font-bold text-slate-950"
+                      className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-3 py-1.5 text-[11px] font-bold text-slate-950 lg:px-4 lg:py-2 lg:text-xs"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       Main Lagi
@@ -2008,7 +2075,7 @@ export default function SubmarineApp() {
                 onChange={setMobileBoard}
               />
 
-              <div className="grid gap-4 lg:grid-cols-[1fr_1fr_260px]">
+              <div className="grid gap-2 lg:grid-cols-[1fr_1fr_260px] lg:gap-4">
                 <div className={mobileBoard === "enemy" ? "block" : "hidden lg:block"}>
                   <OceanGrid
                     title={`Radar ${oppName}`}
@@ -2026,6 +2093,7 @@ export default function SubmarineApp() {
                     accent={uavAim ? "amber" : "emerald"}
                     shake={shakeEnemy}
                     badgeText={`${oppSunkIds.length}/5 Tenggelam`}
+                    maxBoardClass="max-w-[min(100%,440px,calc(100dvh-250px))] lg:max-w-[440px]"
                     onCellClick={handleLocalFire}
                   />
                 </div>
@@ -2039,11 +2107,16 @@ export default function SubmarineApp() {
                     accent="sky"
                     shake={shakeMine}
                     badgeText={`${5 - mySunkIds.length}/5 Tersisa`}
+                    maxBoardClass="max-w-[min(100%,440px,calc(100dvh-250px))] lg:max-w-[440px]"
                   />
                 </div>
-                <div className="space-y-3">
-                  <FleetStatus title={`Target ${oppName}`} sunkShipIds={oppSunkIds} compact />
-                  <FleetStatus title={`Armada ${activeName}`} sunkShipIds={mySunkIds} compact />
+                <div className="space-y-2 lg:space-y-3">
+                  <div className={mobileBoard === "enemy" ? "block" : "hidden lg:block"}>
+                    <FleetStatus title={`Target ${oppName}`} sunkShipIds={oppSunkIds} compact mobileStrip />
+                  </div>
+                  <div className={mobileBoard === "mine" ? "block" : "hidden lg:block"}>
+                    <FleetStatus title={`Armada ${activeName}`} sunkShipIds={mySunkIds} compact mobileStrip />
+                  </div>
                 </div>
               </div>
             </div>
@@ -2056,15 +2129,15 @@ export default function SubmarineApp() {
 
           if (practice.phase === "placement") {
             return (
-              <div className="space-y-4">
-                <div className="glass-panel flex items-center gap-3 rounded-2xl border-violet-400/40 bg-violet-500/10 px-4 py-3">
-                  <GraduationCap className="h-5 w-5 shrink-0 text-violet-300" />
-                  <div className="text-xs font-medium text-violet-100 sm:text-sm">
+              <div className="space-y-2 lg:space-y-4">
+                <div className="glass-panel flex items-center gap-2 rounded-2xl border-violet-400/40 bg-violet-500/10 px-3 py-2 lg:gap-3 lg:px-4 lg:py-3">
+                  <GraduationCap className="h-4 w-4 shrink-0 text-violet-300 lg:h-5 lg:w-5" />
+                  <div className="truncate text-[11px] font-medium text-violet-100 lg:text-sm">
                     {practice.banner}
                   </div>
                 </div>
 
-                <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
+                <div className="grid gap-2 lg:grid-cols-[1.1fr_0.9fr] lg:gap-5">
                   <OceanGrid
                     title="Papan Latihan Kamu"
                     subtitle="Pilih kapal di Galangan lalu klik petak, atau klik kapal untuk memindahkan"
@@ -2083,6 +2156,7 @@ export default function SubmarineApp() {
                     onContextRotate={handleRotate}
                     accent="emerald"
                     badgeText="LANGKAH 1/5"
+                    maxBoardClass="max-w-[min(100%,440px,calc(100dvh-300px))] lg:max-w-[440px]"
                   />
                   <PlacementDock
                     fleet={draftFleet}
@@ -2112,21 +2186,21 @@ export default function SubmarineApp() {
           }
 
           return (
-            <div className="space-y-4">
-              <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border-violet-400/40 bg-violet-500/10 px-4 py-3">
-                <div className="flex items-center gap-3">
-                  <GraduationCap className="h-5 w-5 shrink-0 text-violet-300" />
-                  <div>
-                    <div className="text-xs font-bold text-white sm:text-sm">
+            <div className="space-y-2 lg:space-y-4">
+              <div className="glass-panel flex flex-wrap items-center justify-between gap-2 rounded-2xl border-violet-400/40 bg-violet-500/10 px-3 py-2 lg:gap-3 lg:px-4 lg:py-3">
+                <div className="flex min-w-0 items-center gap-2 lg:gap-3">
+                  <GraduationCap className="h-4 w-4 shrink-0 text-violet-300 lg:h-5 lg:w-5" />
+                  <div className="min-w-0">
+                    <div className="line-clamp-2 text-[11px] font-bold leading-snug text-white lg:text-sm">
                       {practice.banner}
                     </div>
-                    <div className="font-mono-tech text-[11px] text-violet-200/80">
-                      Langkah {practice.step}/5 • Tenggelam: {enemySunkIds.length}/5 • Tembakan: {practice.shots.length}
+                    <div className="font-mono-tech text-[10px] text-violet-200/80 lg:text-[11px]">
+                      Langkah {practice.step}/5 • {enemySunkIds.length}/5 tenggelam • {practice.shots.length} tembak
                     </div>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 lg:gap-2">
                   {practice.phase === "battle" && practice.uavCharges > 0 && (
                     <button
                       type="button"
@@ -2134,7 +2208,7 @@ export default function SubmarineApp() {
                         sfx.click();
                         setUavAim((v) => !v);
                       }}
-                      className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                      className={`flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition lg:gap-1.5 lg:px-3 lg:py-1.5 lg:text-xs ${
                         uavAim
                           ? "border-amber-300 bg-amber-400 text-slate-950"
                           : practice.step === 3
@@ -2143,7 +2217,7 @@ export default function SubmarineApp() {
                       }`}
                     >
                       <Plane className="h-3.5 w-3.5" />
-                      UAV 3×3 ({practice.uavCharges})
+                      UAV ({practice.uavCharges})
                     </button>
                   )}
 
@@ -2152,17 +2226,18 @@ export default function SubmarineApp() {
                     onClick={() =>
                       setPractice((p) => (p ? { ...p, revealEnemy: !p.revealEnemy } : p))
                     }
-                    className="flex items-center gap-1.5 rounded-xl border border-slate-600 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-200 hover:border-cyan-400/50"
+                    aria-label={practice.revealEnemy ? "Sembunyikan jawaban" : "Lihat jawaban"}
+                    className="flex items-center gap-1 rounded-xl border border-slate-600 bg-slate-900/70 px-2 py-1 text-[11px] text-slate-200 hover:border-cyan-400/50 lg:gap-1.5 lg:px-3 lg:py-1.5 lg:text-xs"
                   >
                     {practice.revealEnemy ? (
                       <>
                         <EyeOff className="h-3.5 w-3.5" />
-                        Sembunyikan
+                        <span className="hidden sm:inline">Sembunyikan</span>
                       </>
                     ) : (
                       <>
                         <Eye className="h-3.5 w-3.5" />
-                        Lihat Jawaban
+                        <span className="hidden sm:inline">Lihat Jawaban</span>
                       </>
                     )}
                   </button>
@@ -2170,10 +2245,11 @@ export default function SubmarineApp() {
                   <button
                     type="button"
                     onClick={startPracticeMode}
-                    className="flex items-center gap-1.5 rounded-xl border border-violet-400/45 bg-violet-500/20 px-3 py-1.5 text-xs font-semibold text-violet-100 hover:bg-violet-500/30"
+                    aria-label="Ulangi latihan"
+                    className="flex items-center gap-1 rounded-xl border border-violet-400/45 bg-violet-500/20 px-2 py-1 text-[11px] font-semibold text-violet-100 hover:bg-violet-500/30 lg:gap-1.5 lg:px-3 lg:py-1.5 lg:text-xs"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    Ulangi
+                    <span className="hidden sm:inline">Ulangi</span>
                   </button>
                 </div>
               </div>
@@ -2185,7 +2261,7 @@ export default function SubmarineApp() {
                 onChange={setMobileBoard}
               />
 
-              <div className="grid gap-4 lg:grid-cols-[1fr_1fr_260px]">
+              <div className="grid gap-2 lg:grid-cols-[1fr_1fr_260px] lg:gap-4">
                 <div className={mobileBoard === "enemy" ? "block" : "hidden lg:block"}>
                   <OceanGrid
                     title="Armada Sasaran Latihan"
@@ -2208,6 +2284,7 @@ export default function SubmarineApp() {
                     accent={uavAim ? "amber" : "emerald"}
                     shake={shakeEnemy}
                     badgeText={`${enemySunkIds.length}/5 Tenggelam`}
+                    maxBoardClass="max-w-[min(100%,440px,calc(100dvh-250px))] lg:max-w-[440px]"
                     onCellClick={handlePracticeAction}
                   />
                 </div>
@@ -2219,14 +2296,47 @@ export default function SubmarineApp() {
                     shots={[]}
                     accent="sky"
                     badgeText="AMAN"
+                    maxBoardClass="max-w-[min(100%,440px,calc(100dvh-250px))] lg:max-w-[440px]"
                   />
                 </div>
-                <FleetStatus title="Target Latihan" sunkShipIds={enemySunkIds} compact />
+                <FleetStatus title="Target Latihan" sunkShipIds={enemySunkIds} compact mobileStrip />
               </div>
             </div>
           );
         })()}
       </div>
+
+      {/* Mobile Chat Bottom Sheet (Classic Online) */}
+      {mobileChatOpen && mode === "classic" && roomState && (
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-black/70 p-2 backdrop-blur-sm lg:hidden"
+          onClick={() => setMobileChatOpen(false)}
+        >
+          <div
+            className="glass-panel w-full rounded-2xl border-cyan-400/30 p-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-1 flex items-center justify-between px-2 pt-1">
+              <span className="text-xs font-bold text-cyan-300 uppercase">
+                Komunikasi Radio
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileChatOpen(false)}
+                aria-label="Tutup chat"
+                className="rounded-lg border border-slate-700 p-1 text-slate-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <RoomChat
+              messages={roomState.chat}
+              youId={roomState.youId}
+              onSend={(text) => void sendRoomAction({ action: "chat", text })}
+            />
+          </div>
+        </div>
+      )}
 
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
     </div>
@@ -2245,11 +2355,11 @@ function MobileBoardSwitcher({
   onChange: (next: "enemy" | "mine") => void;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-2 lg:hidden">
+    <div className="grid grid-cols-2 gap-1.5 lg:hidden">
       <button
         type="button"
         onClick={() => onChange("enemy")}
-        className={`rounded-xl border py-2 text-xs font-bold transition ${
+        className={`truncate rounded-xl border px-2 py-1.5 text-[11px] font-bold transition ${
           active === "enemy"
             ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-200"
             : "border-slate-700 bg-slate-900/60 text-slate-400"
@@ -2260,7 +2370,7 @@ function MobileBoardSwitcher({
       <button
         type="button"
         onClick={() => onChange("mine")}
-        className={`rounded-xl border py-2 text-xs font-bold transition ${
+        className={`truncate rounded-xl border px-2 py-1.5 text-[11px] font-bold transition ${
           active === "mine"
             ? "border-sky-400/60 bg-sky-500/15 text-sky-200"
             : "border-slate-700 bg-slate-900/60 text-slate-400"
